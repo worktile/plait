@@ -287,8 +287,8 @@ export const isPointInRoundRectangle = (point: Point, rectangle: RectangleClient
     const handleLeftBottom =
         point[0] >= rectX &&
         point[0] <= rectX + radius &&
-        point[1] >= rectY + height &&
-        point[1] <= rectY + height - radius &&
+        point[1] >= rectY + height - radius &&
+        point[1] <= rectY + height &&
         Math.hypot(point[0] - (rectX + radius), point[1] - (rectY + height - radius)) > radius;
     const handleRightTop =
         point[0] >= rectX + width - radius &&
