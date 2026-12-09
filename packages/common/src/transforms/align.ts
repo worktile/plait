@@ -6,8 +6,10 @@ import {
     Point,
     RectangleClient,
     Transforms,
+    getAllElementsInGroup,
     getElementsInGroup,
     getHighestSelectedElements,
+    getRectangleByAngle,
     getRectangleByElements
 } from '@plait/core';
 
@@ -57,13 +59,30 @@ export const alignRight = (board: PlaitBoard) => {
     setOffset(board, getOffset);
 };
 
+function getAlignmentBounds(board: PlaitBoard, element: PlaitElement) {
+    const members = PlaitGroupElement.isGroup(element) ? getAllElementsInGroup(board, element, true) : [element];
+    const rectangles: RectangleClient[] = [];
+    for (const member of members) {
+        const rectangle = board.getRectangle(member);
+        if (rectangle) {
+            rectangles.push(getRectangleByAngle(rectangle, member.angle || 0));
+        }
+    }
+    return rectangles.length ? RectangleClient.getBoundingRectangle(rectangles) : null;
+}
+
 function setOffset(board: PlaitBoard, getOffset: (outerRectangle: RectangleClient, rectangle: RectangleClient) => Point) {
-    const elements = getHighestSelectedElements(board);
-    const outerRectangle = getRectangleByElements(board, elements, false);
-    elements.forEach((element) => {
+    const refs = getHighestSelectedElements(board).flatMap((element) => {
+        const rectangle = getAlignmentBounds(board, element);
+        return rectangle ? [{ element, rectangle }] : [];
+    });
+    if (refs.length < 2) return;
+
+    const outerRectangle = RectangleClient.getBoundingRectangle(refs.map((ref) => ref.rectangle));
+    refs.forEach(({ element, rectangle }) => {
         if (!element.points && !PlaitGroupElement.isGroup(element)) return;
-        const rectangle = board.getRectangle(element)!;
         const offset = getOffset(outerRectangle, rectangle);
+        if (offset[0] === 0 && offset[1] === 0) return;
         let updateElements: PlaitElement[] = [];
         if (PlaitGroupElement.isGroup(element)) {
             updateElements = getElementsInGroup(board, element, true, false);
