@@ -9,8 +9,7 @@ import {
     getAllElementsInGroup,
     getElementsInGroup,
     getHighestSelectedElements,
-    getRectangleByAngle,
-    getRectangleByElements
+    getRectangleByAngle
 } from '@plait/core';
 
 export const alignTop = (board: PlaitBoard) => {
@@ -59,50 +58,40 @@ export const alignRight = (board: PlaitBoard) => {
     setOffset(board, getOffset);
 };
 
-function getAlignmentBounds(board: PlaitBoard, element: PlaitElement) {
-    const members = PlaitGroupElement.isGroup(element) ? getAllElementsInGroup(board, element, true) : [element];
-    const rectangles: RectangleClient[] = [];
-    for (const member of members) {
-        const rectangle = board.getRectangle(member);
-        if (rectangle) {
-            rectangles.push(getRectangleByAngle(rectangle, member.angle || 0));
+function getSelectedElementBounds(board: PlaitBoard) {
+    return getHighestSelectedElements(board).flatMap((element) => {
+        const members = PlaitGroupElement.isGroup(element) ? getAllElementsInGroup(board, element, true) : [element];
+        const rectangles: RectangleClient[] = [];
+        for (const member of members) {
+            const rectangle = board.getRectangle(member);
+            if (rectangle) {
+                rectangles.push(getRectangleByAngle(rectangle, member.angle || 0));
+            }
         }
-    }
-    return rectangles.length ? RectangleClient.getBoundingRectangle(rectangles) : null;
+        return rectangles.length ? [{ element, rectangle: RectangleClient.getBoundingRectangle(rectangles) }] : [];
+    });
 }
 
 function setOffset(board: PlaitBoard, getOffset: (outerRectangle: RectangleClient, rectangle: RectangleClient) => Point) {
-    const refs = getHighestSelectedElements(board).flatMap((element) => {
-        const rectangle = getAlignmentBounds(board, element);
-        return rectangle ? [{ element, rectangle }] : [];
-    });
+    const refs = getSelectedElementBounds(board);
     if (refs.length < 2) return;
 
     const outerRectangle = RectangleClient.getBoundingRectangle(refs.map((ref) => ref.rectangle));
     refs.forEach(({ element, rectangle }) => {
-        if (!element.points && !PlaitGroupElement.isGroup(element)) return;
-        const offset = getOffset(outerRectangle, rectangle);
-        if (offset[0] === 0 && offset[1] === 0) return;
-        let updateElements: PlaitElement[] = [];
-        if (PlaitGroupElement.isGroup(element)) {
-            updateElements = getElementsInGroup(board, element, true, false);
-        } else if (element.points) {
-            updateElements = [element];
-        }
-        updateElements.forEach((item) => {
-            const newPoints = item.points!.map((p) => [p[0] + offset[0], p[1] + offset[1]]) as Point[];
-            const path = PlaitBoard.findPath(board, item);
-            Transforms.setNode(
-                board,
-                {
-                    points: newPoints
-                },
-                path
-            );
-        });
-        MERGING.set(board, true);
+        translateElement(board, element, getOffset(outerRectangle, rectangle));
     });
     MERGING.set(board, false);
+}
+
+function translateElement(board: PlaitBoard, element: PlaitElement, [dx, dy]: Point) {
+    if (dx === 0 && dy === 0) return;
+    const members = PlaitGroupElement.isGroup(element) ? getElementsInGroup(board, element, true, false) : [element];
+    for (const member of members) {
+        if (!member.points) continue;
+        const points = member.points.map(([x, y]): Point => [x + dx, y + dy]);
+        Transforms.setNode(board, { points }, PlaitBoard.findPath(board, member));
+        MERGING.set(board, true);
+    }
 }
 
 export const distributeHorizontal = (board: PlaitBoard) => {
@@ -116,37 +105,27 @@ export const distributeVertical = (board: PlaitBoard) => {
 const distribute = (board: PlaitBoard, isHorizontal: boolean) => {
     const axis = isHorizontal ? 'x' : 'y';
     const side = isHorizontal ? 'width' : 'height';
-    const highestSelectedElements = getHighestSelectedElements(board);
-    const refs = highestSelectedElements.map((element) => {
-        return { element, rectangle: board.getRectangle(element)! };
-    });
-    const outerRectangle = getRectangleByElements(board, highestSelectedElements, false);
-    const minRectangleRef = refs.sort((a, b) => a.rectangle[axis] - b.rectangle[axis])[0];
-    const maxRectangleRef = refs.sort((a, b) => b.rectangle[axis] + b.rectangle[side] - (a.rectangle[axis] + a.rectangle[side]))[0];
-    const minIndex = refs.findIndex((ref) => ref === minRectangleRef);
-    const maxIndex = refs.findIndex((ref) => ref === maxRectangleRef);
-    let distributeRefs = refs.filter((element, index) => index !== minIndex && index !== maxIndex);
-    const sum = distributeRefs.reduce((accumulator, current) => current.rectangle[side] + accumulator, 0);
-    const offset =
-        (outerRectangle[side] - minRectangleRef.rectangle[side] - maxRectangleRef.rectangle[side] - sum) / (distributeRefs.length + 1);
-    distributeRefs = distributeRefs.sort((a, b) => a.rectangle[axis] - b.rectangle[axis]);
-    let position = minRectangleRef.rectangle[axis] + minRectangleRef.rectangle[side] + offset;
-    for (let i = 0; i < distributeRefs.length; i++) {
-        const rectangle = distributeRefs[i].rectangle;
-        const moveOffset = [0, 0];
-        const moveAxis = isHorizontal ? 0 : 1;
-        moveOffset[moveAxis] = position - rectangle[axis];
-        const path = PlaitBoard.findPath(board, distributeRefs[i].element);
-        const newPoints = distributeRefs[i].element.points!.map((p) => [p[0] + moveOffset[0], p[1] + moveOffset[1]]) as Point[];
-        Transforms.setNode(
-            board,
-            {
-                points: newPoints
-            },
-            path
-        );
-        MERGING.set(board, true);
-        position = position + rectangle[side] + offset;
+    const byStart = getSelectedElementBounds(board).sort((a, b) => a.rectangle[axis] - b.rectangle[axis]);
+    const byEnd = [...byStart].sort((a, b) => b.rectangle[axis] + b.rectangle[side] - (a.rectangle[axis] + a.rectangle[side]));
+
+    // An object spanning both ends stays put. Look for distinct anchors among the remaining objects.
+    let index = 0;
+    while (index < byStart.length && byStart[index] === byEnd[index]) {
+        index++;
+    }
+    if (byStart.length - index < 3) return;
+
+    const first = byStart[index];
+    const last = byEnd[index];
+    const middle = byStart.slice(index + 1).filter((ref) => ref !== last);
+    const firstEnd = first.rectangle[axis] + first.rectangle[side];
+    const occupied = middle.reduce((sum, ref) => sum + ref.rectangle[side], 0);
+    const gap = (last.rectangle[axis] - firstEnd - occupied) / (middle.length + 1);
+    let position = firstEnd + gap;
+    for (const { element, rectangle } of middle) {
+        const delta = position - rectangle[axis];
+        translateElement(board, element, isHorizontal ? [delta, 0] : [0, delta]);
+        position += rectangle[side] + gap;
     }
     MERGING.set(board, false);
 };

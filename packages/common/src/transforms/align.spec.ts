@@ -6,6 +6,7 @@ import {
     RectangleClient,
     TestingBoardFixture,
     getRectangleByGroup,
+    getSelectedElements,
     setupTestingBoard
 } from '@plait/core';
 import { AlignTransform } from './align';
@@ -89,5 +90,67 @@ describe('AlignTransform', () => {
         expect(board.children[0].points![0][0]).toBeCloseTo(60, 8);
         expect(board.children[1].points![0][0]).toBeCloseTo(190, 8);
         expect(board.children[3].points![0][0]).toBe(100);
+    });
+
+    for (const horizontal of [true, false]) {
+        const command = horizontal ? 'distributeHorizontal' : 'distributeVertical';
+        const box = (id: string, start: number, row: number, length: number) =>
+            horizontal ? rectangle(id, start, row, length, 50) : rectangle(id, row, start, 50, length);
+
+        it(`keeps all three objects in place when one spans both ends of ${command}`, () => {
+            const elements = [box('a', 140, 140, 300), box('b', 170, 250, 50), box('c', 350, 360, 50)];
+            const board = select(elements);
+
+            AlignTransform[command](board);
+
+            expect(board.children).toEqual(elements);
+            expect(board.operations.length).toBe(0);
+        });
+
+        const spanning = [box('a', 140, 140, 300), box('outer', 100, 30, 400)];
+        for (const excluded of [[], spanning.slice(0, 1), spanning]) {
+            it(`applies ${command} with ${excluded.length} spanning objects`, () => {
+                const b = box('b', 170, 250, 50);
+                const c = box('c', 350, 360, 50);
+                const elements = [...excluded, c, box('middle', 230, 305, 50), b];
+                const board = select(elements);
+
+                AlignTransform[command](board);
+
+                expect(board.children).toEqual([...excluded, c, box('middle', 260, 305, 50), b]);
+                expect(
+                    getSelectedElements(board)
+                        .map((element) => element.id)
+                        .sort()
+                ).toEqual(elements.map((element) => element.id).sort());
+            });
+        }
+    }
+
+    it('distributes a remaining group as a single object', () => {
+        const a = rectangle('a', 140, 140, 300, 50);
+        const b = rectangle('b', 170, 250, 50, 50);
+        const c = rectangle('c', 350, 360, 50, 50);
+        const group = { id: 'g', type: 'group' };
+        const member = (id: string, x: number, width: number) => ({ ...rectangle(id, x, 305, width, 30), groupId: group.id });
+        const board = select([a, b, member('m1', 230, 15), member('m2', 255, 25), group, c]);
+
+        AlignTransform.distributeHorizontal(board);
+
+        expect(board.children).toEqual([a, b, member('m1', 260, 15), member('m2', 285, 25), group, c]);
+    });
+
+    it('excludes an object that spans both ends only after rotation', () => {
+        const elements = [
+            rectangle('rotated', 265, 15, 50, 300, Math.PI / 2),
+            rectangle('b', 170, 250, 50, 50),
+            rectangle('c', 350, 360, 50, 50)
+        ];
+        const board = select(elements);
+
+        AlignTransform.distributeHorizontal(board);
+
+        expect(board.children).toEqual(elements);
+        expect(board.operations.length).toBe(0);
     });
 });
