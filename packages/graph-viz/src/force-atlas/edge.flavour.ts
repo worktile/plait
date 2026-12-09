@@ -4,6 +4,7 @@ import Graph from 'graphology';
 import { ForceAtlasEdgeElement } from '../interfaces';
 import { ForceAtlasEdgeGenerator } from './generators/edge.generator';
 import { getEdgeGeneratorData } from './utils/edge';
+import { consumeForceAtlasEnteringElement, playFadeInAnimation } from './utils/layout';
 
 export class ForceAtlasEdgeFlavour
     extends CommonElementFlavour<ForceAtlasEdgeElement, PlaitBoard>
@@ -29,6 +30,9 @@ export class ForceAtlasEdgeFlavour
             PlaitBoard.getElementLowerHost(this.board),
             getEdgeGeneratorData(this.element, this.board)
         );
+        if (consumeForceAtlasEnteringElement(this.board, this.element.id)) {
+            playFadeInAnimation(this.edgeGenerator.g, 1);
+        }
     }
 
     onContextChanged(
