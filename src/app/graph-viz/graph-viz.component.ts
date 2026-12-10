@@ -1,22 +1,9 @@
 import { ChangeDetectionStrategy, Component, HostBinding, OnDestroy, OnInit, inject } from '@angular/core';
-import {
-    PlaitBoard,
-    PlaitBoardOptions,
-    PlaitTheme,
-    Viewport,
-    PlaitPlugin,
-    getSelectedElements,
-    toViewBoxPoint,
-    toHostPoint,
-    PlaitElement,
-    isHandMode,
-    isMainPointer
-} from '@plait/core';
+import { PlaitBoard, PlaitBoardOptions, PlaitElement, PlaitPlugin, PlaitTheme, Viewport, getSelectedElements } from '@plait/core';
 import {
     ForceAtlasElement,
-    getHitForceAtlasNode,
-    isForceAtlasNodeDragging,
     moveForceAtlasNodeToCenter,
+    onForceAtlasNodeInteraction,
     stopForceAtlasViewportAnimate,
     withForceAtlas
 } from '@plait/graph-viz';
@@ -57,7 +44,7 @@ export class BasicGraphVizComponent implements OnInit, OnDestroy {
 
     currentNodeId: null | string = null;
 
-    private removeWheelListener: (() => void) | null = null;
+    private unsubscribeNodeInteraction: (() => void) | null = null;
 
     constructor() {}
 
@@ -76,8 +63,8 @@ export class BasicGraphVizComponent implements OnInit, OnDestroy {
     }
 
     ngOnDestroy(): void {
-        this.removeWheelListener?.();
-        this.removeWheelListener = null;
+        this.unsubscribeNodeInteraction?.();
+        this.unsubscribeNodeInteraction = null;
         if (this.board) {
             stopForceAtlasViewportAnimate(this.board);
         }
@@ -108,63 +95,15 @@ export class BasicGraphVizComponent implements OnInit, OnDestroy {
 
     afterBoardInitialized(board: PlaitBoard) {
         this.board = board;
-        const { pointerMove, pointerUp } = board;
-
-        let lastClickNodeId: string | null = null;
-        let lastClickTime = 0;
-        let lastClickScreenPoint: [number, number] | null = null;
-
-        const clearDoubleClickCandidate = () => {
-            lastClickNodeId = null;
-            lastClickTime = 0;
-            lastClickScreenPoint = null;
-        };
-
-        const boardContainer = PlaitBoard.getBoardContainer(board);
-        boardContainer.addEventListener('wheel', clearDoubleClickCandidate, { passive: true });
-        this.removeWheelListener = () => boardContainer.removeEventListener('wheel', clearDoubleClickCandidate);
-
-        board.pointerMove = (e) => {
-            pointerMove(e);
-            if (isForceAtlasNodeDragging(board) || isHandMode(board)) {
-                clearDoubleClickCandidate();
+        this.unsubscribeNodeInteraction?.();
+        this.unsubscribeNodeInteraction = onForceAtlasNodeInteraction(board, {
+            onNodeClick: (node) => {
+                this.moveBoardToCenter(node, true);
+            },
+            onNodeDoubleClick: (node) => {
+                console.log(`hit target: ${node.id}`);
             }
-        };
-
-        board.pointerUp = (e) => {
-            if (!isMainPointer(e) || isForceAtlasNodeDragging(board) || isHandMode(board)) {
-                clearDoubleClickCandidate();
-                pointerUp(e);
-                return;
-            }
-            const point = toViewBoxPoint(board, toHostPoint(board, e.x, e.y));
-            const targetNodeElement = getHitForceAtlasNode(board, point);
-            const now = Date.now();
-            const withinInterval = now - lastClickTime < 280;
-            const isSameNodeDoubleClick = !!targetNodeElement && lastClickNodeId === targetNodeElement.id && withinInterval;
-            const isRapidSameSpot =
-                !!lastClickNodeId &&
-                !!lastClickScreenPoint &&
-                withinInterval &&
-                Math.hypot(e.x - lastClickScreenPoint[0], e.y - lastClickScreenPoint[1]) < 8;
-            if (isSameNodeDoubleClick || isRapidSameSpot) {
-                const doubleClickedId = lastClickNodeId!;
-                clearDoubleClickCandidate();
-                console.log(`hit target: ${doubleClickedId}`);
-                return;
-            }
-            if (!targetNodeElement) {
-                clearDoubleClickCandidate();
-                pointerUp(e);
-                return;
-            }
-
-            lastClickNodeId = targetNodeElement.id;
-            lastClickTime = now;
-            lastClickScreenPoint = [e.x, e.y];
-            pointerUp(e);
-            this.moveBoardToCenter(targetNodeElement, true);
-        };
+        });
     }
 
     moveBoardToCenter(selectedElement: PlaitElement, animate = true) {

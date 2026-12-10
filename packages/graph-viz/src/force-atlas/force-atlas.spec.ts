@@ -8,6 +8,7 @@ import {
     Point,
     TestingBoardFixture,
     createG,
+    Transforms,
     getSelectedElements,
     setupTestingBoard,
     withHandPointer,
@@ -26,10 +27,11 @@ import {
 } from './constants';
 import { ForceAtlasEdgeGenerator } from './generators/edge.generator';
 import { ForceAtlasNodeGenerator } from './generators/node.generator';
-import { ForceAtlasNodeHoverEvent, onForceAtlasNodeHover } from './utils/hover';
+import { ForceAtlasNodeHoverEvent, onForceAtlasNodeHover, onForceAtlasNodeInteraction } from './utils/hover';
 import { layoutForceAtlasNodes, relayoutForceAtlas } from './utils/layout';
-import { playNodeWaveAnimate } from './utils/node';
-import { fitForceAtlasViewport, zoomForceAtlas } from './utils/viewport';
+import { getHitForceAtlasNode, playNodeWaveAnimate } from './utils/node';
+import { fitForceAtlasViewport, getForceAtlasTransientZoom, onForceAtlasViewportZoomChange, zoomForceAtlas } from './utils/viewport';
+import { getEdgeGenerator } from './utils/edge';
 import { withForceAtlas } from './with-force-atlas';
 import { ForceAtlasNodeIconBoard } from './with-node-icon';
 
@@ -541,6 +543,185 @@ describe('force-atlas', () => {
             iconEl.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
             expect(events.length).toBe(4);
             wrapper.remove();
+        });
+
+        it('should preview zoom animation frames without emitting set_viewport and commit once on completion or interrupt', () => {
+            let now = 0;
+            let nextRafId = 1;
+            const pending = new Map<number, FrameRequestCallback>();
+            spyOn(window.performance, 'now').and.callFake(() => now);
+            spyOn(window, 'requestAnimationFrame').and.callFake((cb: FrameRequestCallback) => {
+                const id = nextRafId++;
+                pending.set(id, cb);
+                return id;
+            });
+            spyOn(window, 'cancelAnimationFrame').and.callFake((id: number) => {
+                pending.delete(id);
+            });
+            spyOn(PlaitBoard.getBoardContainer(board), 'getBoundingClientRect').and.returnValue({
+                x: 0,
+                y: 0,
+                top: 0,
+                left: 0,
+                right: 800,
+                bottom: 600,
+                width: 800,
+                height: 600,
+                toJSON: () => ({})
+            } as DOMRect);
+
+            board.viewport = { zoom: 1, origination: [0, 0] };
+            const setViewportOps: number[] = [];
+            const origApply = board.apply;
+            board.apply = (op) => {
+                if (op.type === 'set_viewport') {
+                    setViewportOps.push((op.newProperties as { zoom: number }).zoom);
+                }
+                origApply(op);
+            };
+            const zoomChanges: number[] = [];
+            const unsubZoom = onForceAtlasViewportZoomChange(board, (z) => zoomChanges.push(z));
+
+            zoomForceAtlas(board, 1.4, { animate: true, duration: 200 });
+
+            // Mid-frame at 100ms: no set_viewport op emitted, transient zoom updated
+            now = 100;
+            const midEntries = Array.from(pending.entries());
+            pending.clear();
+            midEntries.forEach(([, cb]) => cb(now));
+            expect(setViewportOps.length).toBe(0);
+            expect(getForceAtlasTransientZoom(board)).toBeGreaterThan(1);
+            expect(getForceAtlasTransientZoom(board)).toBeLessThan(1.4);
+            expect(zoomChanges.length).toBe(1);
+
+            // Final frame at 250ms: commits once
+            now = 250;
+            const endEntries = Array.from(pending.entries());
+            pending.clear();
+            endEntries.forEach(([, cb]) => cb(now));
+            expect(setViewportOps.length).toBe(1);
+            expect(setViewportOps[0]).toBeCloseTo(1.4, 2);
+
+            // Interruption mid-animation commits current transient zoom once
+            zoomForceAtlas(board, 1.8, { animate: true, duration: 200 });
+            now = 350;
+            const interruptMid = Array.from(pending.entries());
+            pending.clear();
+            interruptMid.forEach(([, cb]) => cb(now));
+            expect(setViewportOps.length).toBe(1);
+            const transientBeforeInterrupt = getForceAtlasTransientZoom(board);
+            PlaitBoard.getViewportContainer(board).dispatchEvent(new WheelEvent('wheel', { bubbles: true }));
+            expect(setViewportOps.length).toBe(2);
+            expect(setViewportOps[1]).toBeCloseTo(transientBeforeInterrupt, 2);
+            unsubZoom();
+        });
+
+        it('should preserve existing node positions on data-only updates and redraw affected self-loop geometry', () => {
+            const s1: ForceAtlasNodeElement = { id: 's1', label: 'S1', icon: 'file-fill', points: [[100, 100]], size: 34, isActive: true };
+            const selfLoop: ForceAtlasEdgeElement = { id: 's1-s1', source: 's1', target: 's1' };
+            const initialGraph: ForceAtlasElement = {
+                id: 'self-loop-graph',
+                type: 'force-atlas',
+                children: [s1, selfLoop]
+            };
+            const loopFixture = setupTestingBoard([withOptions, withSelection, withHandPointer, withForceAtlas], [initialGraph], {
+                withRoughSVG: true
+            });
+            const loopBoard = loopFixture.board;
+            (loopBoard as unknown as ForceAtlasNodeIconBoard).renderNodeIcon = () => ({
+                destroy: () => {},
+                update: () => {}
+            });
+
+            const listRender = new ListRender(loopBoard);
+            const parentG = PlaitBoard.getElementHost(loopBoard);
+            listRender.initialize(loopBoard.children, { board: loopBoard, parent: loopBoard, parentG });
+
+            const initialLoopData = getEdgeGenerator(selfLoop)?.getCurrentData();
+            const initialPathD = PlaitBoard.getElementLowerHost(loopBoard).querySelector('path')?.getAttribute('d');
+            expect(initialLoopData?.selfLoopAngle).toBeCloseTo(-Math.PI / 2, 4);
+
+            // Submit data-only update (without points/size on s1) adding a neighbor directly above s1
+            const updatedS1: ForceAtlasNodeElement = { id: 's1', label: 'S1', icon: 'file-fill' };
+            const neighborAbove: ForceAtlasNodeElement = { id: 's2', label: 'S2', icon: 'file-fill', points: [[100, -80]] };
+            const updatedLoop: ForceAtlasEdgeElement = { id: 's1-s1', source: 's1', target: 's1' };
+            const newEdge: ForceAtlasEdgeElement = { id: 's1-s2', source: 's1', target: 's2' };
+            const updatedGraph: ForceAtlasElement = {
+                id: 'self-loop-graph',
+                type: 'force-atlas',
+                children: [updatedS1, neighborAbove, updatedLoop, newEdge]
+            };
+            loopBoard.children = [updatedGraph];
+            listRender.update(loopBoard.children, { board: loopBoard, parent: loopBoard, parentG });
+
+            // Coordinates and size of s1 were preserved by Plait
+            expect(updatedS1.points).toEqual([[100, 100]]);
+            expect(updatedS1.size).toBe(34);
+
+            // Self-loop angle and SVG path were recomputed to face away from the new neighbor
+            const updatedLoopData = getEdgeGenerator(updatedLoop)?.getCurrentData();
+            const updatedPathD = getEdgeGenerator(updatedLoop)?.g?.querySelector('path')?.getAttribute('d');
+            expect(updatedLoopData?.selfLoopAngle).not.toBeCloseTo(initialLoopData!.selfLoopAngle!, 2);
+            expect(updatedPathD).toBeTruthy();
+            expect(updatedPathD).not.toEqual(initialPathD);
+
+            listRender.destroy();
+            loopFixture.destroy();
+        });
+
+        it('should bind in-place double-click to first clicked node and clear candidate on wheel or drag', () => {
+            const clicked: string[] = [];
+            const doubleClicked: string[] = [];
+            const unsubscribe = onForceAtlasNodeInteraction(board, {
+                onNodeClick: (node) => clicked.push(node.id),
+                onNodeDoubleClick: (node) => doubleClicked.push(node.id)
+            });
+
+            // 1. Click node1 at (200, 200)
+            board.pointerDown(new PointerEvent('pointerdown', { pointerId: 1, button: 0, clientX: 200, clientY: 200 }));
+            board.pointerUp(new PointerEvent('pointerup', { pointerId: 1, button: 0, clientX: 200, clientY: 200 }));
+            expect(clicked).toEqual(['n1']);
+            expect(doubleClicked).toEqual([]);
+
+            // Simulate centering moving node2 under (200, 200) before second click
+            Transforms.setNode(board, { points: [[50, 50]] }, [0, 0]);
+            Transforms.setNode(board, { points: [[200, 200]] }, [0, 1]);
+            const movedGraph = board.children[0] as ForceAtlasElement;
+            [movedGraph, movedGraph.children[0], movedGraph.children[1]].forEach((el) => {
+                const g = createG();
+                NODE_TO_G.set(el, g);
+                NODE_TO_CONTAINER_G.set(el, g);
+            });
+            expect(getHitForceAtlasNode(board, [200, 200])?.id).toBe('n2');
+            board.pointerDown(new PointerEvent('pointerdown', { pointerId: 1, button: 0, clientX: 202, clientY: 201 }));
+            board.pointerUp(new PointerEvent('pointerup', { pointerId: 1, button: 0, clientX: 202, clientY: 201 }));
+            expect(doubleClicked).toEqual(['n1']);
+
+            // 2. Wheel between two rapid clicks clears double-click candidate
+            Transforms.setNode(board, { points: [[200, 200]] }, [0, 0]);
+            Transforms.setNode(board, { points: [[400, 300]] }, [0, 1]);
+            const restoredGraph = board.children[0] as ForceAtlasElement;
+            [restoredGraph, restoredGraph.children[0], restoredGraph.children[1]].forEach((el) => {
+                const g = createG();
+                NODE_TO_G.set(el, g);
+                NODE_TO_CONTAINER_G.set(el, g);
+            });
+            board.pointerDown(new PointerEvent('pointerdown', { pointerId: 1, button: 0, clientX: 200, clientY: 200 }));
+            board.pointerUp(new PointerEvent('pointerup', { pointerId: 1, button: 0, clientX: 200, clientY: 200 }));
+            PlaitBoard.getBoardContainer(board).dispatchEvent(new WheelEvent('wheel', { bubbles: true }));
+            board.pointerDown(new PointerEvent('pointerdown', { pointerId: 1, button: 0, clientX: 200, clientY: 200 }));
+            board.pointerUp(new PointerEvent('pointerup', { pointerId: 1, button: 0, clientX: 200, clientY: 200 }));
+            expect(doubleClicked).toEqual(['n1']);
+
+            // 3. Dragging clears candidate
+            board.pointerDown(new PointerEvent('pointerdown', { pointerId: 1, button: 0, clientX: 400, clientY: 300 }));
+            board.pointerMove(new PointerEvent('pointermove', { pointerId: 1, button: 0, clientX: 430, clientY: 320 }));
+            board.pointerUp(new PointerEvent('pointerup', { pointerId: 1, button: 0, clientX: 430, clientY: 320 }));
+            board.pointerDown(new PointerEvent('pointerdown', { pointerId: 1, button: 0, clientX: 200, clientY: 200 }));
+            board.pointerUp(new PointerEvent('pointerup', { pointerId: 1, button: 0, clientX: 200, clientY: 200 }));
+            expect(doubleClicked).toEqual(['n1']);
+
+            unsubscribe();
         });
     });
 

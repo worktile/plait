@@ -19,6 +19,10 @@ export class ForceAtlasEdgeGenerator extends Generator<ForceAtlasEdgeElement, Ed
         return true;
     }
 
+    getCurrentData(): EdgeGeneratorData | undefined {
+        return this.currentData;
+    }
+
     draw(element: ForceAtlasEdgeElement, data: EdgeGeneratorData) {
         this.particleAnimation?.stop();
         this.particleAnimation = undefined;

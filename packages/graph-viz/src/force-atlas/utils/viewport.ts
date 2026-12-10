@@ -4,15 +4,16 @@ import {
     PlaitBoard,
     PlaitElement,
     Point,
+    calcNewViewBox,
     clampZoomLevel,
     getRealScrollBarWidth,
     getRectangleByElements,
     getViewportOrigination,
+    setIsFromViewportChange,
+    setSVGViewBox,
     toHostPointFromViewBoxPoint,
     toViewBoxPoint,
     updateViewBox,
-    updateViewportByScrolling,
-    updateViewportContainerScroll,
     updateViewportOffset,
     updateViewportOrigination
 } from '@plait/core';
@@ -20,6 +21,9 @@ import { DEFAULT_MOVE_TO_CENTER_DURATION, DEFAULT_VIEWPORT_ZOOM_DURATION } from 
 
 const BOARD_TO_VIEWPORT_ANIMATION_CANCEL = new WeakMap<PlaitBoard, () => void>();
 const BOARD_TO_TARGET_ZOOM = new WeakMap<PlaitBoard, number>();
+const BOARD_TO_TRANSIENT_ZOOM = new WeakMap<PlaitBoard, number>();
+const BOARD_TO_COMMITTED_ZOOM = new WeakMap<PlaitBoard, number>();
+const BOARD_TO_ZOOM_LISTENERS = new WeakMap<PlaitBoard, Set<(zoom: number) => void>>();
 
 export interface ViewportAnimationOptions {
     animate?: boolean;
@@ -31,16 +35,89 @@ export interface FitForceAtlasViewportOptions extends ViewportAnimationOptions {
     elements?: PlaitElement[];
 }
 
-export function getForceAtlasTargetZoom(board: PlaitBoard): number {
-    return BOARD_TO_TARGET_ZOOM.get(board) ?? board.viewport.zoom;
+function notifyZoomListeners(board: PlaitBoard, zoom: number): void {
+    const listeners = BOARD_TO_ZOOM_LISTENERS.get(board);
+    if (!listeners?.size) {
+        return;
+    }
+    listeners.forEach((listener) => listener(zoom));
 }
 
-export function stopForceAtlasViewportAnimate(board: PlaitBoard) {
+export function onForceAtlasViewportZoomChange(board: PlaitBoard, listener: (zoom: number) => void): () => void {
+    let listeners = BOARD_TO_ZOOM_LISTENERS.get(board);
+    if (!listeners) {
+        listeners = new Set();
+        BOARD_TO_ZOOM_LISTENERS.set(board, listeners);
+    }
+    listeners.add(listener);
+    return () => {
+        listeners?.delete(listener);
+        if (listeners && listeners.size === 0) {
+            BOARD_TO_ZOOM_LISTENERS.delete(board);
+        }
+    };
+}
+
+export function getForceAtlasTargetZoom(board: PlaitBoard): number {
+    return BOARD_TO_TARGET_ZOOM.get(board) ?? getForceAtlasTransientZoom(board);
+}
+
+export function getForceAtlasTransientZoom(board: PlaitBoard): number {
+    return BOARD_TO_TRANSIENT_ZOOM.get(board) ?? board.viewport.zoom;
+}
+
+function cancelActiveViewportAnimation(board: PlaitBoard, preserveCommittedZoom: boolean): void {
     BOARD_TO_TARGET_ZOOM.delete(board);
+    if (!preserveCommittedZoom) {
+        BOARD_TO_TRANSIENT_ZOOM.delete(board);
+        BOARD_TO_COMMITTED_ZOOM.delete(board);
+    }
     const cancel = BOARD_TO_VIEWPORT_ANIMATION_CANCEL.get(board);
     if (cancel) {
         BOARD_TO_VIEWPORT_ANIMATION_CANCEL.delete(board);
         cancel();
+    }
+}
+
+export function stopForceAtlasViewportAnimate(board: PlaitBoard): void {
+    cancelActiveViewportAnimation(board, false);
+}
+
+function commitViewportTransform(board: PlaitBoard, origination: Point, zoom: number): void {
+    if (!PlaitBoard.isAlive(board)) {
+        return;
+    }
+    const committedZoom = BOARD_TO_COMMITTED_ZOOM.get(board);
+    BOARD_TO_COMMITTED_ZOOM.delete(board);
+    BOARD_TO_TRANSIENT_ZOOM.delete(board);
+    BOARD_TO_TARGET_ZOOM.delete(board);
+    if (typeof committedZoom === 'number') {
+        board.viewport = { ...board.viewport, zoom: committedZoom };
+    }
+    BoardTransforms.updateViewport(board, origination, zoom);
+    notifyZoomListeners(board, zoom);
+}
+
+function previewViewportTransform(board: PlaitBoard, origination: Point, zoom: number, isZooming: boolean): void {
+    if (isZooming) {
+        board.viewport = { ...board.viewport, zoom };
+        setSVGViewBox(board, calcNewViewBox(board, zoom));
+    }
+    const [nextLeft, nextTop] = toHostPointFromViewBoxPoint(board, origination);
+    const viewportContainer = PlaitBoard.getViewportContainer(board);
+    const prevLeft = viewportContainer.scrollLeft;
+    const prevTop = viewportContainer.scrollTop;
+    if (Math.abs(prevLeft - nextLeft) >= 0.5 || Math.abs(prevTop - nextTop) >= 0.5) {
+        viewportContainer.scrollLeft = nextLeft;
+        viewportContainer.scrollTop = nextTop;
+        if (viewportContainer.scrollLeft !== prevLeft || viewportContainer.scrollTop !== prevTop) {
+            setIsFromViewportChange(board, true);
+        }
+    }
+    updateViewportOrigination(board, origination);
+    if (isZooming) {
+        BOARD_TO_TRANSIENT_ZOOM.set(board, zoom);
+        notifyZoomListeners(board, zoom);
     }
 }
 
@@ -51,24 +128,32 @@ function animateViewportTransform(
     startZoom: number,
     targetZoom: number,
     duration: number
-) {
+): void {
     const boardContainerRect = PlaitBoard.getBoardContainer(board).getBoundingClientRect();
     const targetOrigination: Point = [
         targetCenter[0] - boardContainerRect.width / 2 / targetZoom,
         targetCenter[1] - boardContainerRect.height / 2 / targetZoom
     ];
+    const isZooming = Math.abs(targetZoom - startZoom) >= 1e-4;
+    const distancePx = Math.hypot((targetCenter[0] - startCenter[0]) * targetZoom, (targetCenter[1] - startCenter[1]) * targetZoom);
 
-    if (
-        duration <= 0 ||
-        (Math.abs(targetZoom - startZoom) < 1e-4 && Math.hypot(targetCenter[0] - startCenter[0], targetCenter[1] - startCenter[1]) < 1)
-    ) {
-        BoardTransforms.updateViewport(board, targetOrigination, targetZoom);
+    if (duration <= 0 || (!isZooming && distancePx < 1)) {
+        commitViewportTransform(board, targetOrigination, targetZoom);
         return;
+    }
+
+    if (!BOARD_TO_COMMITTED_ZOOM.has(board)) {
+        BOARD_TO_COMMITTED_ZOOM.set(board, startZoom);
     }
 
     const viewportContainer = PlaitBoard.getViewportContainer(board);
     let cleaned = false;
     let animation: { stop: () => void } | null = null;
+    let currentZoom = startZoom;
+    let currentOrigination: Point = [
+        startCenter[0] - boardContainerRect.width / 2 / startZoom,
+        startCenter[1] - boardContainerRect.height / 2 / startZoom
+    ];
 
     const cleanupListeners = () => {
         if (cleaned) {
@@ -80,7 +165,8 @@ function animateViewportTransform(
     };
 
     const handleUserInterrupt = () => {
-        stopForceAtlasViewportAnimate(board);
+        cancelActiveViewportAnimation(board, true);
+        commitViewportTransform(board, currentOrigination, currentZoom);
     };
 
     const cancel = () => {
@@ -99,14 +185,16 @@ function animateViewportTransform(
                 stopForceAtlasViewportAnimate(board);
                 return;
             }
-            const nextZoom = startZoom + (targetZoom - startZoom) * progress;
+            const nextZoom = isZooming ? startZoom + (targetZoom - startZoom) * progress : targetZoom;
             const nextCenterX = startCenter[0] + (targetCenter[0] - startCenter[0]) * progress;
             const nextCenterY = startCenter[1] + (targetCenter[1] - startCenter[1]) * progress;
             const nextOrigination: Point = [
                 nextCenterX - boardContainerRect.width / 2 / nextZoom,
                 nextCenterY - boardContainerRect.height / 2 / nextZoom
             ];
-            BoardTransforms.updateViewport(board, nextOrigination, nextZoom);
+            currentZoom = nextZoom;
+            currentOrigination = nextOrigination;
+            previewViewportTransform(board, nextOrigination, nextZoom, isZooming);
         },
         duration,
         easeOutCubic,
@@ -114,32 +202,42 @@ function animateViewportTransform(
             if (BOARD_TO_VIEWPORT_ANIMATION_CANCEL.get(board) === cancel) {
                 BOARD_TO_VIEWPORT_ANIMATION_CANCEL.delete(board);
             }
-            BOARD_TO_TARGET_ZOOM.delete(board);
             cleanupListeners();
-            if (PlaitBoard.isAlive(board)) {
-                BoardTransforms.updateViewport(board, targetOrigination, targetZoom);
-            }
+            commitViewportTransform(board, targetOrigination, targetZoom);
         }
     );
 }
 
-export function zoomForceAtlas(board: PlaitBoard, targetZoom: number, options: ViewportAnimationOptions = {}) {
+export function zoomForceAtlas(board: PlaitBoard, targetZoom: number, options: ViewportAnimationOptions = {}): void {
     const clampedZoom = clampZoomLevel(targetZoom);
-    stopForceAtlasViewportAnimate(board);
+    const startZoom = getForceAtlasTransientZoom(board);
+    cancelActiveViewportAnimation(board, true);
 
     const { animate: shouldAnimate = true, duration = DEFAULT_VIEWPORT_ZOOM_DURATION } = options;
     const boardContainerRect = PlaitBoard.getBoardContainer(board).getBoundingClientRect();
     const startOrigination = getViewportOrigination(board);
-    if (!startOrigination) {
-        BoardTransforms.updateViewport(board, [0, 0], clampedZoom);
-        return;
-    }
-    if (!shouldAnimate || duration <= 0 || boardContainerRect.width === 0 || boardContainerRect.height === 0) {
-        BoardTransforms.updateZoom(board, clampedZoom);
+    if (!shouldAnimate || duration <= 0 || !startOrigination || boardContainerRect.width === 0 || boardContainerRect.height === 0) {
+        if (startOrigination && boardContainerRect.width > 0 && boardContainerRect.height > 0) {
+            const centerX = startOrigination[0] + boardContainerRect.width / 2 / startZoom;
+            const centerY = startOrigination[1] + boardContainerRect.height / 2 / startZoom;
+            commitViewportTransform(
+                board,
+                [centerX - boardContainerRect.width / 2 / clampedZoom, centerY - boardContainerRect.height / 2 / clampedZoom],
+                clampedZoom
+            );
+        } else {
+            const committedZoom = BOARD_TO_COMMITTED_ZOOM.get(board);
+            BOARD_TO_COMMITTED_ZOOM.delete(board);
+            BOARD_TO_TRANSIENT_ZOOM.delete(board);
+            if (typeof committedZoom === 'number') {
+                board.viewport = { ...board.viewport, zoom: committedZoom };
+            }
+            BoardTransforms.updateZoom(board, clampedZoom);
+            notifyZoomListeners(board, clampedZoom);
+        }
         return;
     }
 
-    const startZoom = board.viewport.zoom;
     const centerPoint: Point = [
         startOrigination[0] + boardContainerRect.width / 2 / startZoom,
         startOrigination[1] + boardContainerRect.height / 2 / startZoom
@@ -147,8 +245,9 @@ export function zoomForceAtlas(board: PlaitBoard, targetZoom: number, options: V
     animateViewportTransform(board, centerPoint, centerPoint, startZoom, clampedZoom, duration);
 }
 
-export function fitForceAtlasViewport(board: PlaitBoard, options: FitForceAtlasViewportOptions = {}) {
-    stopForceAtlasViewportAnimate(board);
+export function fitForceAtlasViewport(board: PlaitBoard, options: FitForceAtlasViewportOptions = {}): void {
+    const startZoom = getForceAtlasTransientZoom(board);
+    cancelActiveViewportAnimation(board, true);
 
     const { animate: shouldAnimate = true, duration = DEFAULT_MOVE_TO_CENTER_DURATION, padding = 48 } = options;
     const boardContainerRect = PlaitBoard.getBoardContainer(board).getBoundingClientRect();
@@ -181,11 +280,10 @@ export function fitForceAtlasViewport(board: PlaitBoard, options: FitForceAtlasV
 
     const startOrigination = getViewportOrigination(board);
     if (!shouldAnimate || duration <= 0 || !startOrigination) {
-        BoardTransforms.updateViewport(board, targetOrigination, targetZoom);
+        commitViewportTransform(board, targetOrigination, targetZoom);
         return;
     }
 
-    const startZoom = board.viewport.zoom;
     const startCenter: Point = [
         startOrigination[0] + boardContainerRect.width / 2 / startZoom,
         startOrigination[1] + boardContainerRect.height / 2 / startZoom
@@ -193,91 +291,38 @@ export function fitForceAtlasViewport(board: PlaitBoard, options: FitForceAtlasV
     animateViewportTransform(board, startCenter, targetCenter, startZoom, targetZoom, duration);
 }
 
-export function moveForceAtlasNodeToCenter(board: PlaitBoard, centerPoint: Point, options: ViewportAnimationOptions = {}) {
-    stopForceAtlasViewportAnimate(board);
+export function moveForceAtlasNodeToCenter(board: PlaitBoard, centerPoint: Point, options: ViewportAnimationOptions = {}): void {
+    const zoom = getForceAtlasTransientZoom(board);
+    cancelActiveViewportAnimation(board, true);
 
     const { animate: shouldAnimate = true, duration = DEFAULT_MOVE_TO_CENTER_DURATION } = options;
-    if (!shouldAnimate || duration <= 0) {
-        BoardTransforms.moveToCenter(board, centerPoint);
-        return;
-    }
-
     const boardContainerRect = PlaitBoard.getBoardContainer(board).getBoundingClientRect();
-    if (boardContainerRect.width === 0 || boardContainerRect.height === 0) {
-        BoardTransforms.moveToCenter(board, centerPoint);
+    const scrollBarWidth = getRealScrollBarWidth(board);
+    const targetCenter: Point = [centerPoint[0] + scrollBarWidth / 2 / zoom, centerPoint[1] + scrollBarWidth / 2 / zoom];
+    const targetOrigination: Point = [
+        targetCenter[0] - boardContainerRect.width / 2 / zoom,
+        targetCenter[1] - boardContainerRect.height / 2 / zoom
+    ];
+
+    if (!shouldAnimate || duration <= 0 || boardContainerRect.width === 0 || boardContainerRect.height === 0) {
+        if (boardContainerRect.width === 0 || boardContainerRect.height === 0) {
+            stopForceAtlasViewportAnimate(board);
+            BoardTransforms.moveToCenter(board, centerPoint);
+        } else {
+            commitViewportTransform(board, targetOrigination, zoom);
+        }
         return;
     }
 
     updateViewBox(board);
     updateViewportOffset(board);
 
-    const scrollBarWidth = getRealScrollBarWidth(board);
-    const zoom = board.viewport.zoom;
-    const targetOrigination: Point = [
-        centerPoint[0] - boardContainerRect.width / 2 / zoom + scrollBarWidth / 2 / zoom,
-        centerPoint[1] - boardContainerRect.height / 2 / zoom + scrollBarWidth / 2 / zoom
-    ];
-
     const viewportContainer = PlaitBoard.getViewportContainer(board);
-    const startOrigination = toViewBoxPoint(board, [viewportContainer.scrollLeft, viewportContainer.scrollTop]);
-
-    if (Math.hypot((targetOrigination[0] - startOrigination[0]) * zoom, (targetOrigination[1] - startOrigination[1]) * zoom) < 1) {
-        BoardTransforms.updateViewport(board, targetOrigination);
-        return;
-    }
-
-    let cleaned = false;
-    let animation: { stop: () => void } | null = null;
-
-    const cleanupListeners = () => {
-        if (cleaned) {
-            return;
-        }
-        cleaned = true;
-        viewportContainer.removeEventListener('pointerdown', handleUserInterrupt);
-        viewportContainer.removeEventListener('wheel', handleUserInterrupt);
-    };
-
-    const handleUserInterrupt = () => {
-        stopForceAtlasViewportAnimate(board);
-        if (PlaitBoard.isAlive(board)) {
-            updateViewportByScrolling(board, viewportContainer.scrollLeft, viewportContainer.scrollTop);
-        }
-    };
-
-    const cancel = () => {
-        animation?.stop();
-        cleanupListeners();
-    };
-
-    viewportContainer.addEventListener('pointerdown', handleUserInterrupt, { passive: true });
-    viewportContainer.addEventListener('wheel', handleUserInterrupt, { passive: true });
-    BOARD_TO_VIEWPORT_ANIMATION_CANCEL.set(board, cancel);
-
-    animation = animate(
-        (progress: number) => {
-            if (!PlaitBoard.isAlive(board)) {
-                stopForceAtlasViewportAnimate(board);
-                return;
-            }
-            const nextOrigination: Point = [
-                startOrigination[0] + (targetOrigination[0] - startOrigination[0]) * progress,
-                startOrigination[1] + (targetOrigination[1] - startOrigination[1]) * progress
-            ];
-            const [nextLeft, nextTop] = toHostPointFromViewBoxPoint(board, nextOrigination);
-            updateViewportContainerScroll(board, nextLeft, nextTop, true);
-            updateViewportOrigination(board, nextOrigination);
-        },
-        duration,
-        easeOutCubic,
-        () => {
-            if (BOARD_TO_VIEWPORT_ANIMATION_CANCEL.get(board) === cancel) {
-                BOARD_TO_VIEWPORT_ANIMATION_CANCEL.delete(board);
-            }
-            cleanupListeners();
-            if (PlaitBoard.isAlive(board)) {
-                BoardTransforms.updateViewport(board, targetOrigination);
-            }
-        }
-    );
+    const startOrigination =
+        getViewportOrigination(board) || toViewBoxPoint(board, [viewportContainer.scrollLeft, viewportContainer.scrollTop]);
+    const startCenter: Point = [
+        startOrigination[0] + boardContainerRect.width / 2 / zoom,
+        startOrigination[1] + boardContainerRect.height / 2 / zoom
+    ];
+    animateViewportTransform(board, startCenter, targetCenter, zoom, zoom, duration);
 }
