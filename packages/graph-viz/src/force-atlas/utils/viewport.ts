@@ -2,6 +2,7 @@ import { animate, easeOutCubic } from '@plait/common';
 import {
     BoardTransforms,
     PlaitBoard,
+    PlaitElement,
     Point,
     clampZoomLevel,
     getRealScrollBarWidth,
@@ -20,15 +21,14 @@ import { DEFAULT_MOVE_TO_CENTER_DURATION, DEFAULT_VIEWPORT_ZOOM_DURATION } from 
 const BOARD_TO_VIEWPORT_ANIMATION_CANCEL = new WeakMap<PlaitBoard, () => void>();
 const BOARD_TO_TARGET_ZOOM = new WeakMap<PlaitBoard, number>();
 
-export interface MoveNodeToCenterOptions {
+export interface ViewportAnimationOptions {
     animate?: boolean;
     duration?: number;
 }
 
-export interface FitForceAtlasViewportOptions {
-    animate?: boolean;
-    duration?: number;
+export interface FitForceAtlasViewportOptions extends ViewportAnimationOptions {
     padding?: number;
+    elements?: PlaitElement[];
 }
 
 export function getForceAtlasTargetZoom(board: PlaitBoard): number {
@@ -123,7 +123,7 @@ function animateViewportTransform(
     );
 }
 
-export function zoomForceAtlas(board: PlaitBoard, targetZoom: number, options: MoveNodeToCenterOptions = {}) {
+export function zoomForceAtlas(board: PlaitBoard, targetZoom: number, options: ViewportAnimationOptions = {}) {
     const clampedZoom = clampZoomLevel(targetZoom);
     stopForceAtlasViewportAnimate(board);
 
@@ -156,7 +156,8 @@ export function fitForceAtlasViewport(board: PlaitBoard, options: FitForceAtlasV
         return;
     }
 
-    const elementHostBox = getRectangleByElements(board, board.children, true);
+    const targetElements = options.elements?.length ? options.elements : board.children;
+    const elementHostBox = getRectangleByElements(board, targetElements, true);
     const viewportWidth = Math.max(1, boardContainerRect.width - 2 * padding);
     const viewportHeight = Math.max(1, boardContainerRect.height - 2 * padding);
     let targetZoom = 1;
@@ -192,7 +193,7 @@ export function fitForceAtlasViewport(board: PlaitBoard, options: FitForceAtlasV
     animateViewportTransform(board, startCenter, targetCenter, startZoom, targetZoom, duration);
 }
 
-export function moveForceAtlasNodeToCenter(board: PlaitBoard, centerPoint: Point, options: MoveNodeToCenterOptions = {}) {
+export function moveForceAtlasNodeToCenter(board: PlaitBoard, centerPoint: Point, options: ViewportAnimationOptions = {}) {
     stopForceAtlasViewportAnimate(board);
 
     const { animate: shouldAnimate = true, duration = DEFAULT_MOVE_TO_CENTER_DURATION } = options;

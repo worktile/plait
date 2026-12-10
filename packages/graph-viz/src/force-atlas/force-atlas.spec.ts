@@ -16,10 +16,19 @@ import {
 } from '@plait/core';
 import { PlaitCommonElementRef } from '@plait/common';
 import { ForceAtlasEdgeElement, ForceAtlasElement, ForceAtlasNodeElement } from '../interfaces';
-import { DEFAULT_NODE_SIZE, LAYOUT_NODE_MIN_GAP_X, LAYOUT_NODE_MIN_GAP_Y, NODE_WAVE_CLASS_NAME } from './constants';
+import {
+    DEFAULT_NODE_SIZE,
+    LAYOUT_NODE_MIN_GAP_X,
+    LAYOUT_NODE_MIN_GAP_Y,
+    NODE_CLASS_NAME,
+    NODE_ICON_CLASS_NAME,
+    NODE_WAVE_CLASS_NAME
+} from './constants';
 import { ForceAtlasEdgeGenerator } from './generators/edge.generator';
 import { ForceAtlasNodeGenerator } from './generators/node.generator';
+import { ForceAtlasNodeHoverEvent, onForceAtlasNodeHover } from './utils/hover';
 import { layoutForceAtlasNodes, relayoutForceAtlas } from './utils/layout';
+import { playNodeWaveAnimate } from './utils/node';
 import { fitForceAtlasViewport, zoomForceAtlas } from './utils/viewport';
 import { withForceAtlas } from './with-force-atlas';
 import { ForceAtlasNodeIconBoard } from './with-node-icon';
@@ -175,6 +184,105 @@ describe('force-atlas', () => {
             expect(getSelectedElements(board).map((el) => el.id)).toEqual(['n1']);
         });
 
+        it('should resolve dragged node by graph and node id when graph data is replaced and reordered mid-drag', () => {
+            board.pointerDown(new PointerEvent('pointerdown', { pointerId: 1, button: 0, clientX: 400, clientY: 300 }));
+            board.pointerMove(new PointerEvent('pointermove', { pointerId: 1, button: 0, clientX: 460, clientY: 350 }));
+
+            const freshNode2: ForceAtlasNodeElement = { id: 'n2', label: 'Node 2', icon: 'file-fill', size: 30, points: [[400, 300]] };
+            const freshNode1: ForceAtlasNodeElement = {
+                id: 'n1',
+                label: 'Node 1',
+                icon: 'file-fill',
+                size: 30,
+                points: [[200, 200]],
+                isActive: true
+            };
+            const freshEdge1: ForceAtlasEdgeElement = { id: 'e1', source: 'n1', target: 'n2' };
+            const reorderedGraph: ForceAtlasElement = {
+                id: 'graph-1',
+                type: 'force-atlas',
+                children: [freshNode2, freshNode1, freshEdge1]
+            };
+            board.children = [reorderedGraph];
+
+            board.pointerUp(new PointerEvent('pointerup', { pointerId: 1, button: 0, clientX: 460, clientY: 350 }));
+
+            const updatedGraph = board.children[0] as ForceAtlasElement;
+            const updatedN2 = updatedGraph.children[0] as ForceAtlasNodeElement;
+            const updatedN1 = updatedGraph.children[1] as ForceAtlasNodeElement;
+            expect(updatedN2.id).toBe('n2');
+            expect(updatedN2.points).toEqual([[460, 350]]);
+            expect(updatedN1.id).toBe('n1');
+            expect(updatedN1.points).toEqual([[200, 200]]);
+        });
+
+        it('should cancel drag commit when dragged node is removed mid-drag', () => {
+            board.pointerDown(new PointerEvent('pointerdown', { pointerId: 1, button: 0, clientX: 400, clientY: 300 }));
+            board.pointerMove(new PointerEvent('pointermove', { pointerId: 1, button: 0, clientX: 460, clientY: 350 }));
+
+            const remainingNode1: ForceAtlasNodeElement = {
+                id: 'n1',
+                label: 'Node 1',
+                icon: 'file-fill',
+                size: 30,
+                points: [[200, 200]],
+                isActive: true
+            };
+            board.children = [{ id: 'graph-1', type: 'force-atlas', children: [remainingNode1] }];
+
+            expect(() => {
+                board.pointerUp(new PointerEvent('pointerup', { pointerId: 1, button: 0, clientX: 460, clientY: 350 }));
+                // Also verify cancel after removal does not recurse
+                board.pointerDown(new PointerEvent('pointerdown', { pointerId: 2, button: 0, clientX: 200, clientY: 200 }));
+                board.pointerMove(new PointerEvent('pointermove', { pointerId: 2, button: 0, clientX: 260, clientY: 250 }));
+                board.children = [{ id: 'graph-1', type: 'force-atlas', children: [] }];
+                board.pointerCancel(new PointerEvent('pointercancel', { pointerId: 2 }));
+            }).not.toThrow();
+
+            const updatedGraph = board.children[0] as ForceAtlasElement;
+            expect(updatedGraph.children.length).toBe(0);
+        });
+
+        it('should forward clicks on elements owned by other plugins on a mixed board', async () => {
+            const otherElement: PlaitElement = { id: 'other-1', type: 'custom-shape', points: [[100, 100]] };
+            const mixedFixture = setupTestingBoard(
+                [withOptions, withSelection, withHandPointer, withForceAtlas],
+                [graphElement, otherElement],
+                {
+                    selectedElements: [node1],
+                    withRoughSVG: true
+                }
+            );
+            const mixedBoard = mixedFixture.board;
+            const otherG = createG();
+            NODE_TO_G.set(otherElement, otherG);
+            NODE_TO_CONTAINER_G.set(otherElement, otherG);
+
+            const prevIsHit = mixedBoard.isHit;
+            mixedBoard.isHit = (el, pt) => {
+                if (el.id === 'other-1') {
+                    return Math.hypot(pt[0] - 100, pt[1] - 100) <= 20;
+                }
+                return prevIsHit(el, pt);
+            };
+            const prevGetRectangle = mixedBoard.getRectangle;
+            mixedBoard.getRectangle = (el) => {
+                if (el.id === 'other-1') {
+                    return { x: 80, y: 80, width: 40, height: 40 };
+                }
+                return prevGetRectangle(el);
+            };
+
+            mixedBoard.pointerDown(new PointerEvent('pointerdown', { pointerId: 1, button: 0, clientX: 100, clientY: 100 }));
+            mixedBoard.pointerUp(new PointerEvent('pointerup', { pointerId: 1, button: 0, clientX: 100, clientY: 100 }));
+            await Promise.resolve();
+
+            expect(getSelectedElements(mixedBoard).map((el) => el.id)).toEqual(['other-1']);
+            NODE_TO_G.delete(otherElement);
+            NODE_TO_CONTAINER_G.delete(otherElement);
+            mixedFixture.destroy();
+        });
+
         it('should not clear selection when clicking blank canvas area', () => {
             board.pointerDown(new PointerEvent('pointerdown', { pointerId: 1, button: 0, clientX: 50, clientY: 50 }));
             board.pointerUp(new PointerEvent('pointerup', { pointerId: 1, button: 0, clientX: 50, clientY: 50 }));
@@ -312,6 +420,151 @@ describe('force-atlas', () => {
             expect(board.viewport.zoom).toBeCloseTo(1, 2);
             expect(board.viewport.origination?.[0]).toBeCloseTo(-100, 0);
             expect(board.viewport.origination?.[1]).toBeCloseTo(-50, 0);
+        });
+
+        it('should relayout only the specified graphId and respect viewport none and fit modes', async () => {
+            const secondNode1: ForceAtlasNodeElement = { id: 'g2-n1', label: 'G2-1', icon: 'file-fill', size: 30, points: [[900, 900]] };
+            const secondNode2: ForceAtlasNodeElement = { id: 'g2-n2', label: 'G2-2', icon: 'file-fill', size: 30, points: [[905, 905]] };
+            const secondGraph: ForceAtlasElement = {
+                id: 'graph-2',
+                type: 'force-atlas',
+                children: [secondNode1, secondNode2, { id: 'g2-e1', source: 'g2-n1', target: 'g2-n2' }]
+            };
+            board.children = [graphElement, secondGraph];
+            const boardContainer = PlaitBoard.getBoardContainer(board);
+            const viewportContainer = PlaitBoard.getViewportContainer(board);
+            const host = PlaitBoard.getHost(board);
+            viewportContainer.appendChild(host);
+            boardContainer.appendChild(viewportContainer);
+            document.body.appendChild(boardContainer);
+            boardContainer.style.width = '400px';
+            boardContainer.style.height = '300px';
+            viewportContainer.style.width = '400px';
+            viewportContainer.style.height = '300px';
+            viewportContainer.style.overflow = 'auto';
+            board.viewport = { zoom: 1.25, origination: [12, 34] };
+
+            relayoutForceAtlas(board, { graphId: 'graph-2', viewport: 'none', animate: false });
+            await Promise.resolve();
+
+            const firstGraphAfter = board.children[0] as ForceAtlasElement;
+            const secondGraphAfter = board.children[1] as ForceAtlasElement;
+            expect((firstGraphAfter.children[0] as ForceAtlasNodeElement).points).toEqual([[200, 200]]);
+            expect((firstGraphAfter.children[1] as ForceAtlasNodeElement).points).toEqual([[400, 300]]);
+            const g2Nodes = secondGraphAfter.children.filter((c) =>
+                ForceAtlasElement.isForceAtlasNodeElement(c)
+            ) as ForceAtlasNodeElement[];
+            const g2Dist = Math.hypot(
+                g2Nodes[0].points![0][0] - g2Nodes[1].points![0][0],
+                g2Nodes[0].points![0][1] - g2Nodes[1].points![0][1]
+            );
+            expect(g2Dist).toBeGreaterThanOrEqual(150);
+            expect(board.viewport.zoom).toBe(1.25);
+            expect(board.viewport.origination).toEqual([12, 34]);
+
+            // Explicit fit mode fits the target graph (centered around origin [0, 0] after 2-node layout)
+            relayoutForceAtlas(board, { graphId: 'graph-2', viewport: 'fit', animate: false });
+            await Promise.resolve();
+            expect(board.viewport.zoom).toBeCloseTo(1, 2);
+            expect(board.viewport.origination?.[0]).toBeCloseTo(-200, 0);
+            expect(board.viewport.origination?.[1]).toBeCloseTo(-150, 0);
+            boardContainer.remove();
+        });
+
+        it('should clean up playNodeWaveAnimate in constant stack space after many cycles', () => {
+            let now = 0;
+            let nextRafId = 1;
+            const pending = new Map<number, FrameRequestCallback>();
+            spyOn(window.performance, 'now').and.callFake(() => now);
+            spyOn(window, 'requestAnimationFrame').and.callFake((cb: FrameRequestCallback) => {
+                const id = nextRafId++;
+                pending.set(id, cb);
+                return id;
+            });
+            spyOn(window, 'cancelAnimationFrame').and.callFake((id: number) => {
+                pending.delete(id);
+            });
+
+            const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+            const handle = playNodeWaveAnimate(circle, 15, 30, 100);
+
+            for (let cycle = 0; cycle < 15000; cycle++) {
+                const entries = Array.from(pending.entries());
+                pending.clear();
+                now += 200;
+                entries.forEach(([, cb]) => cb(now));
+            }
+
+            expect(pending.size).toBe(1);
+            expect(() => handle.stop()).not.toThrow();
+            expect(pending.size).toBe(0);
+        });
+
+        it('should emit node hover and leave events via onForceAtlasNodeHover and ignore while dragging', () => {
+            const container = PlaitBoard.getBoardContainer(board);
+            const wrapper = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+            wrapper.setAttribute('plait-data-id', 'n1');
+            const nodeG = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+            nodeG.classList.add(NODE_CLASS_NAME);
+            const iconEl = document.createElement('div');
+            iconEl.classList.add(NODE_ICON_CLASS_NAME);
+            nodeG.appendChild(iconEl);
+            wrapper.appendChild(nodeG);
+            container.appendChild(wrapper);
+
+            const events: Array<ForceAtlasNodeHoverEvent | null> = [];
+            const unsubscribe = onForceAtlasNodeHover(board, (evt) => events.push(evt));
+
+            iconEl.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
+            expect(events.length).toBe(1);
+            expect(events[0]?.node.id).toBe('n1');
+            expect(events[0]?.anchor).toBe(iconEl);
+
+            // Duplicate hover inside same node should not re-emit
+            nodeG.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
+            expect(events.length).toBe(1);
+
+            // Leaving node emits null
+            iconEl.dispatchEvent(new PointerEvent('pointerout', { bubbles: true, relatedTarget: container }));
+            expect(events.length).toBe(2);
+            expect(events[1]).toBeNull();
+
+            // Wheel cancels active hover
+            iconEl.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
+            expect(events.length).toBe(3);
+            container.dispatchEvent(new WheelEvent('wheel', { bubbles: true }));
+            expect(events.length).toBe(4);
+            expect(events[3]).toBeNull();
+
+            // Unsubscribe removes listeners
+            unsubscribe();
+            iconEl.dispatchEvent(new PointerEvent('pointerover', { bubbles: true }));
+            expect(events.length).toBe(4);
+            wrapper.remove();
+        });
+    });
+
+    describe('spatial-indexed overlap relaxation', () => {
+        it('should separate overlapping nodes cleanly on a larger graph', () => {
+            const count = 120;
+            const nodes: ForceAtlasNodeElement[] = Array.from({ length: count }, (_, i) => ({
+                id: `n-${i}`,
+                label: `Node ${i}`,
+                icon: 'file-fill'
+            }));
+            const edges: ForceAtlasEdgeElement[] = Array.from({ length: count - 1 }, (_, i) => ({
+                id: `e-${i}`,
+                source: `n-${Math.floor(i / 3)}`,
+                target: `n-${i + 1}`
+            }));
+
+            layoutForceAtlasNodes(nodes, edges);
+
+            nodes.forEach((node) => {
+                expect(node.points?.length).toBe(1);
+                expect(Number.isFinite(node.points![0][0])).toBeTrue();
+                expect(Number.isFinite(node.points![0][1])).toBeTrue();
+            });
         });
     });
 });

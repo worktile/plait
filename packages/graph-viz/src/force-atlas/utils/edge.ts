@@ -1,7 +1,7 @@
 import { PlaitBoard, PlaitElement, PlaitNode, getSelectedElements } from '@plait/core';
 import { ForceAtlasEdgeElement, ForceAtlasElement, ForceAtlasNodeElement } from '../../interfaces';
 import { EdgeDirection, EdgeGeneratorData } from '../types';
-import { PlaitCommonElementRef, animate, linear } from '@plait/common';
+import { AnimateOption, PlaitCommonElementRef, animate, linear } from '@plait/common';
 import { ForceAtlasEdgeGenerator } from '../generators/edge.generator';
 import { getIsNodeActive, getNodeById } from './node';
 import { DEFAULT_ACTIVE_NODE_SIZE_MULTIPLIER, DEFAULT_NODE_SIZE } from '../constants';
@@ -123,36 +123,46 @@ export function getEdgeGeneratorData(edge: ForceAtlasEdgeElement, board: PlaitBo
     };
 }
 
-export function playEdgeParticleAnimate(path: SVGPathElement, pointG: SVGGElement) {
+export function playEdgeParticleAnimate(path: SVGPathElement, pointG: SVGGElement): AnimateOption {
     let stopped = false;
-    let anim = animate(
-        (t: number) => {
-            if (stopped) {
-                return;
+    let currentAnim: AnimateOption | null = null;
+
+    const runCycle = () => {
+        currentAnim = animate(
+            (t: number) => {
+                if (stopped) {
+                    return;
+                }
+                const pathLength = path.getTotalLength();
+                if (pathLength <= 0) {
+                    return;
+                }
+                const point = path.getPointAtLength(t * pathLength);
+                pointG.setAttribute('transform', `translate(${point.x}, ${point.y})`);
+            },
+            1000,
+            linear,
+            () => {
+                if (!stopped) {
+                    runCycle();
+                }
             }
-            const pathLength = path.getTotalLength();
-            if (pathLength <= 0) {
-                return;
-            }
-            const point = path.getPointAtLength(t * pathLength);
-            pointG.setAttribute('transform', `translate(${point.x}, ${point.y})`);
-        },
-        1000,
-        linear,
-        () => {
-            if (!stopped) {
-                anim = playEdgeParticleAnimate(path, pointG);
-            }
-        }
-    );
+        );
+    };
+
+    runCycle();
     return {
         stop: () => {
             stopped = true;
-            anim.stop();
+            currentAnim?.stop();
+            currentAnim = null;
         },
         start: () => {
+            if (!stopped && currentAnim) {
+                return;
+            }
             stopped = false;
-            anim.start();
+            runCycle();
         }
     };
 }

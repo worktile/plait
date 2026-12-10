@@ -12,7 +12,7 @@ import {
     LAYOUT_NODE_MIN_GAP_X,
     LAYOUT_NODE_MIN_GAP_Y
 } from '../constants';
-import { fitForceAtlasViewport, moveForceAtlasNodeToCenter, stopForceAtlasViewportAnimate } from './viewport';
+import { ViewportAnimationOptions, fitForceAtlasViewport, moveForceAtlasNodeToCenter, stopForceAtlasViewportAnimate } from './viewport';
 
 const OVERLAP_RELAX_ITERATIONS = 80;
 const INCREMENTAL_RELAX_ITERATIONS = 40;
@@ -21,6 +21,7 @@ const SMALL_GRAPH_NODE_COUNT = 15;
 const LARGE_GRAPH_NODE_COUNT = 100;
 const GOLDEN_ANGLE = 2.399963229728653;
 const EPSILON = 1e-3;
+const NEAREST_SAMPLE_LIMIT = 200;
 
 const BOARD_TO_ENTERING_IDS = new WeakMap<PlaitBoard, Set<string>>();
 
@@ -55,12 +56,35 @@ export function playFadeInAnimation(element: Element | null | undefined, targetO
     });
 }
 
-export function relayoutForceAtlas(board: PlaitBoard, options: { animate?: boolean } = {}): void {
-    const graphIndex = board.children.findIndex((item) => ForceAtlasElement.isForceAtlas(item));
+export type ForceAtlasRelayoutViewportMode = 'center' | 'fit' | 'none';
+
+export interface RelayoutForceAtlasOptions extends ViewportAnimationOptions {
+    graphId?: string;
+    element?: ForceAtlasElement;
+    viewport?: ForceAtlasRelayoutViewportMode;
+}
+
+function resolveTargetGraphIndex(board: PlaitBoard, options: RelayoutForceAtlasOptions): number {
+    if (options.element) {
+        const directIndex = board.children.indexOf(options.element);
+        if (directIndex >= 0 && ForceAtlasElement.isForceAtlas(board.children[directIndex])) {
+            return directIndex;
+        }
+        return board.children.findIndex((item) => ForceAtlasElement.isForceAtlas(item) && item.id === options.element!.id);
+    }
+    if (options.graphId) {
+        return board.children.findIndex((item) => ForceAtlasElement.isForceAtlas(item) && item.id === options.graphId);
+    }
+    return board.children.findIndex((item) => ForceAtlasElement.isForceAtlas(item));
+}
+
+export function relayoutForceAtlas(board: PlaitBoard, options: RelayoutForceAtlasOptions = {}): void {
+    const graphIndex = resolveTargetGraphIndex(board, options);
     if (graphIndex < 0) {
         return;
     }
     const graph = board.children[graphIndex] as ForceAtlasElement;
+    const targetGraphId = graph.id;
     const children = graph.children || [];
     const nodes: ForceAtlasNodeElement[] = [];
     const edges: ForceAtlasEdgeElement[] = [];
@@ -92,16 +116,29 @@ export function relayoutForceAtlas(board: PlaitBoard, options: { animate?: boole
     const activeId = getSelectedElements(board)[0]?.id;
     const targetPoint = activeId ? pointById.get(activeId) : undefined;
     const shouldAnimate = options.animate ?? true;
+    const duration = options.duration;
+    const viewportMode = options.viewport ?? 'center';
     Promise.resolve().then(() => {
         if (!PlaitBoard.isAlive(board)) {
             return;
         }
         updateViewBox(board);
         updateViewportOffset(board);
+        if (viewportMode === 'none') {
+            return;
+        }
+        const latestGraph = board.children.find((item) => ForceAtlasElement.isForceAtlas(item) && item.id === targetGraphId) as
+            | ForceAtlasElement
+            | undefined;
+        const fitElements = latestGraph ? [latestGraph] : undefined;
+        if (viewportMode === 'fit') {
+            fitForceAtlasViewport(board, { animate: shouldAnimate, duration, elements: fitElements });
+            return;
+        }
         if (targetPoint) {
-            moveForceAtlasNodeToCenter(board, targetPoint, { animate: shouldAnimate });
+            moveForceAtlasNodeToCenter(board, targetPoint, { animate: shouldAnimate, duration });
         } else {
-            fitForceAtlasViewport(board, { animate: shouldAnimate });
+            fitForceAtlasViewport(board, { animate: shouldAnimate, duration, elements: fitElements });
         }
     });
 }
@@ -186,7 +223,8 @@ function runFullForceAtlasLayout(nodes: ForceAtlasNodeElement[], edges: ForceAtl
     settings.barnesHutOptimize = nodeCount > 50;
     settings.adjustSizes = false;
 
-    const positions = forceAtlas2(graph, { iterations: nodeCount > 100 ? 300 : 500, settings });
+    const iterations = nodeCount > 300 ? 120 : nodeCount > 100 ? 200 : 500;
+    const positions = forceAtlas2(graph, { iterations, settings });
     nodes.forEach((node) => {
         const pos = positions[node.id];
         node.points = [pos ? [pos.x, pos.y] : [0, 0]];
@@ -222,10 +260,11 @@ function normalizeLayoutScale(nodes: ForceAtlasNodeElement[], uniqueEdges: Array
 
     if (characteristicLength <= EPSILON) {
         const nearestDistances: number[] = [];
-        for (let i = 0; i < nodes.length; i++) {
+        const sampleCount = Math.min(nodes.length, NEAREST_SAMPLE_LIMIT);
+        for (let i = 0; i < sampleCount; i++) {
             const p1 = nodes[i].points![0];
             let nearest = Infinity;
-            for (let j = 0; j < nodes.length; j++) {
+            for (let j = 0; j < sampleCount; j++) {
                 if (i === j) {
                     continue;
                 }
@@ -254,38 +293,81 @@ function normalizeLayoutScale(nodes: ForceAtlasNodeElement[], uniqueEdges: Array
     });
 }
 
+function insertSpatialGrid(grid: Map<string, number[]>, cellX: number, cellY: number, index: number): void {
+    const key = `${cellX},${cellY}`;
+    let bucket = grid.get(key);
+    if (!bucket) {
+        bucket = [];
+        grid.set(key, bucket);
+    }
+    bucket.push(index);
+}
+
 // Label-aware anisotropic overlap removal so circular icons + horizontal labels stay readable at any graph size.
 function relaxNodeOverlaps(nodes: ForceAtlasNodeElement[], minGapX: number, minGapY: number): void {
     const count = nodes.length;
+    const xs = new Float64Array(count);
+    const ys = new Float64Array(count);
+    for (let i = 0; i < count; i++) {
+        xs[i] = nodes[i].points![0][0];
+        ys[i] = nodes[i].points![0][1];
+    }
+    const invGapX = 1 / minGapX;
+    const invGapY = 1 / minGapY;
     const dx = new Float64Array(count);
     const dy = new Float64Array(count);
+    const grid = new Map<string, number[]>();
 
     for (let iter = 0; iter < OVERLAP_RELAX_ITERATIONS; iter++) {
         dx.fill(0);
         dy.fill(0);
+        grid.clear();
         for (let i = 0; i < count; i++) {
-            const pi = nodes[i].points![0];
-            for (let j = i + 1; j < count; j++) {
-                const pj = nodes[j].points![0];
-                const vx = pi[0] - pj[0];
-                const vy = pi[1] - pj[1];
-                const ellDist = Math.hypot(vx / minGapX, vy / minGapY);
-                if (ellDist < 1) {
-                    let pushX: number;
-                    let pushY: number;
-                    if (ellDist < 1e-4) {
-                        const angle = (i * 31 + j * 17) * GOLDEN_ANGLE;
-                        pushX = Math.cos(angle) * minGapX * 0.5;
-                        pushY = Math.sin(angle) * minGapY * 0.5;
-                    } else {
-                        const factor = Math.min(1 / ellDist - 1, 2) * 0.25;
-                        pushX = vx * factor;
-                        pushY = vy * factor;
+            insertSpatialGrid(grid, Math.floor(xs[i] * invGapX), Math.floor(ys[i] * invGapY), i);
+        }
+        for (let i = 0; i < count; i++) {
+            const cellX = Math.floor(xs[i] * invGapX);
+            const cellY = Math.floor(ys[i] * invGapY);
+            for (let ox = -1; ox <= 1; ox++) {
+                for (let oy = -1; oy <= 1; oy++) {
+                    const bucket = grid.get(`${cellX + ox},${cellY + oy}`);
+                    if (!bucket) {
+                        continue;
                     }
-                    dx[i] += pushX;
-                    dy[i] += pushY;
-                    dx[j] -= pushX;
-                    dy[j] -= pushY;
+                    for (let k = 0; k < bucket.length; k++) {
+                        const j = bucket[k];
+                        if (j <= i) {
+                            continue;
+                        }
+                        const vx = xs[i] - xs[j];
+                        if (vx >= minGapX || vx <= -minGapX) {
+                            continue;
+                        }
+                        const vy = ys[i] - ys[j];
+                        if (vy >= minGapY || vy <= -minGapY) {
+                            continue;
+                        }
+                        const nx = vx * invGapX;
+                        const ny = vy * invGapY;
+                        const distSq = nx * nx + ny * ny;
+                        if (distSq < 1) {
+                            let pushX: number;
+                            let pushY: number;
+                            if (distSq < 1e-8) {
+                                const angle = (i * 31 + j * 17) * GOLDEN_ANGLE;
+                                pushX = Math.cos(angle) * minGapX * 0.5;
+                                pushY = Math.sin(angle) * minGapY * 0.5;
+                            } else {
+                                const factor = Math.min(1 / Math.sqrt(distSq) - 1, 2) * 0.25;
+                                pushX = vx * factor;
+                                pushY = vy * factor;
+                            }
+                            dx[i] += pushX;
+                            dy[i] += pushY;
+                            dx[j] -= pushX;
+                            dy[j] -= pushY;
+                        }
+                    }
                 }
             }
         }
@@ -296,12 +378,16 @@ function relaxNodeOverlaps(nodes: ForceAtlasNodeElement[], minGapX: number, minG
             if (move > maxMove) {
                 maxMove = move;
             }
-            const [x, y] = nodes[i].points![0];
-            nodes[i].points = [[x + dx[i], y + dy[i]]];
+            xs[i] += dx[i];
+            ys[i] += dy[i];
         }
         if (maxMove < 0.5) {
             break;
         }
+    }
+
+    for (let i = 0; i < count; i++) {
+        nodes[i].points = [[xs[i], ys[i]]];
     }
 }
 
@@ -359,33 +445,62 @@ function layoutIncrementalNodes(
 
     // Locally relax only newly added nodes so existing/dragged node positions remain fixed.
     const allNodes = [...existingNodes, ...newNodes];
+    const invGapX = 1 / LAYOUT_NODE_MIN_GAP_X;
+    const invGapY = 1 / LAYOUT_NODE_MIN_GAP_Y;
+    const grid = new Map<string, number[]>();
     for (let iter = 0; iter < INCREMENTAL_RELAX_ITERATIONS; iter++) {
         let moved = false;
+        grid.clear();
+        for (let i = 0; i < allNodes.length; i++) {
+            const pt = allNodes[i].points?.[0];
+            if (pt) {
+                insertSpatialGrid(grid, Math.floor(pt[0] * invGapX), Math.floor(pt[1] * invGapY), i);
+            }
+        }
         newNodes.forEach((node) => {
             const pos = node.points![0];
             let dx = 0;
             let dy = 0;
+            const cellX = Math.floor(pos[0] * invGapX);
+            const cellY = Math.floor(pos[1] * invGapY);
 
-            allNodes.forEach((other) => {
-                if (other.id === node.id || !other.points?.length) {
-                    return;
-                }
-                const otherPos = other.points[0];
-                const vx = pos[0] - otherPos[0];
-                const vy = pos[1] - otherPos[1];
-                const ellDist = Math.hypot(vx / LAYOUT_NODE_MIN_GAP_X, vy / LAYOUT_NODE_MIN_GAP_Y);
-                if (ellDist < 1) {
-                    if (ellDist < 1e-4) {
-                        const fallbackAngle = (node.id.charCodeAt(0) % 12) * GOLDEN_ANGLE;
-                        dx += Math.cos(fallbackAngle) * LAYOUT_NODE_MIN_GAP_X * 0.5;
-                        dy += Math.sin(fallbackAngle) * LAYOUT_NODE_MIN_GAP_Y * 0.5;
-                    } else {
-                        const factor = Math.min(1 / ellDist - 1, 2) * 0.5;
-                        dx += vx * factor;
-                        dy += vy * factor;
+            for (let ox = -1; ox <= 1; ox++) {
+                for (let oy = -1; oy <= 1; oy++) {
+                    const bucket = grid.get(`${cellX + ox},${cellY + oy}`);
+                    if (!bucket) {
+                        continue;
+                    }
+                    for (let k = 0; k < bucket.length; k++) {
+                        const other = allNodes[bucket[k]];
+                        if (other.id === node.id || !other.points?.length) {
+                            continue;
+                        }
+                        const otherPos = other.points[0];
+                        const vx = pos[0] - otherPos[0];
+                        if (vx >= LAYOUT_NODE_MIN_GAP_X || vx <= -LAYOUT_NODE_MIN_GAP_X) {
+                            continue;
+                        }
+                        const vy = pos[1] - otherPos[1];
+                        if (vy >= LAYOUT_NODE_MIN_GAP_Y || vy <= -LAYOUT_NODE_MIN_GAP_Y) {
+                            continue;
+                        }
+                        const nx = vx * invGapX;
+                        const ny = vy * invGapY;
+                        const distSq = nx * nx + ny * ny;
+                        if (distSq < 1) {
+                            if (distSq < 1e-8) {
+                                const fallbackAngle = (node.id.charCodeAt(0) % 12) * GOLDEN_ANGLE;
+                                dx += Math.cos(fallbackAngle) * LAYOUT_NODE_MIN_GAP_X * 0.5;
+                                dy += Math.sin(fallbackAngle) * LAYOUT_NODE_MIN_GAP_Y * 0.5;
+                            } else {
+                                const factor = Math.min(1 / Math.sqrt(distSq) - 1, 2) * 0.5;
+                                dx += vx * factor;
+                                dy += vy * factor;
+                            }
+                        }
                     }
                 }
-            });
+            }
 
             const { anchor } = anchorInfoMap.get(node.id)!;
             const ax = pos[0] + dx - anchor[0];

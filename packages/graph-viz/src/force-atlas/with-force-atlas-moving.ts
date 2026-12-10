@@ -7,6 +7,7 @@ import {
     Point,
     Transforms,
     isHandMode,
+    isHitElement,
     isMainPointer,
     setDragging,
     toHostPoint,
@@ -33,6 +34,8 @@ export const withForceAtlasMoving = (board: PlaitBoard) => {
 
     let draggingNode: ForceAtlasNodeElement | null = null;
     let parentElement: ForceAtlasElement | null = null;
+    let draggingGraphId: string | null = null;
+    let draggingNodeId: string | null = null;
     let relatedEdges: ForceAtlasEdgeElement[] = [];
     let pointerId: number | null = null;
     let startScreenPoint: Point | null = null;
@@ -44,6 +47,28 @@ export const withForceAtlasMoving = (board: PlaitBoard) => {
     let dragRafId: number | null = null;
     let autoPanRafId: number | null = null;
     let hasAutoPanned = false;
+
+    const resolveCurrentDraggingTarget = (): {
+        graph: ForceAtlasElement;
+        node: ForceAtlasNodeElement;
+        path: [number, number];
+    } | null => {
+        if (!draggingGraphId || !draggingNodeId) {
+            return null;
+        }
+        const graphIndex = board.children.findIndex((item) => ForceAtlasElement.isForceAtlas(item) && item.id === draggingGraphId);
+        if (graphIndex < 0) {
+            return null;
+        }
+        const graph = board.children[graphIndex] as ForceAtlasElement;
+        const childIndex = (graph.children || []).findIndex(
+            (child) => ForceAtlasElement.isForceAtlasNodeElement(child) && child.id === draggingNodeId
+        );
+        if (childIndex < 0) {
+            return null;
+        }
+        return { graph, node: graph.children[childIndex] as ForceAtlasNodeElement, path: [graphIndex, childIndex] };
+    };
 
     const cancelPendingDragFrame = () => {
         if (dragRafId !== null) {
@@ -148,6 +173,20 @@ export const withForceAtlasMoving = (board: PlaitBoard) => {
         if (!draggingNode || !originPoint) {
             return;
         }
+        const resolved = resolveCurrentDraggingTarget();
+        if (!resolved) {
+            const staleG = PlaitElement.hasMounted(draggingNode) ? PlaitElement.getElementG(draggingNode) : null;
+            staleG?.removeAttribute('transform');
+            resetDragState();
+            return;
+        }
+        if (resolved.node !== draggingNode) {
+            const staleG = PlaitElement.hasMounted(draggingNode) ? PlaitElement.getElementG(draggingNode) : null;
+            staleG?.removeAttribute('transform');
+            parentElement = resolved.graph;
+            draggingNode = resolved.node;
+            relatedEdges = getEdgesInSourceOrTarget(resolved.node.id, resolved.graph);
+        }
         const nodeG = PlaitElement.hasMounted(draggingNode) ? PlaitElement.getElementG(draggingNode) : null;
         if (offset[0] === 0 && offset[1] === 0) {
             nodeG?.removeAttribute('transform');
@@ -172,6 +211,8 @@ export const withForceAtlasMoving = (board: PlaitBoard) => {
         stopAutoPan();
         draggingNode = null;
         parentElement = null;
+        draggingGraphId = null;
+        draggingNodeId = null;
         relatedEdges = [];
         pointerId = null;
         startScreenPoint = null;
@@ -193,26 +234,29 @@ export const withForceAtlasMoving = (board: PlaitBoard) => {
             resetDragState();
             return;
         }
-        const node = draggingNode;
+        const staleNode = draggingNode;
+        const resolved = resolveCurrentDraggingTarget();
         const finalPoint: Point = [originPoint[0] + currentOffset[0], originPoint[1] + currentOffset[1]];
         const shouldSyncViewport = hasAutoPanned;
         const viewportContainer = PlaitBoard.getViewportContainer(board);
         const syncedOrigination = shouldSyncViewport
             ? toViewBoxPoint(board, [viewportContainer.scrollLeft, viewportContainer.scrollTop])
             : null;
+        const staleNodeG = PlaitElement.hasMounted(staleNode) ? PlaitElement.getElementG(staleNode) : null;
+        staleNodeG?.removeAttribute('transform');
+
+        if (!resolved) {
+            resetDragState();
+            return;
+        }
+        if (resolved.node !== staleNode) {
+            const currentNodeG = PlaitElement.hasMounted(resolved.node) ? PlaitElement.getElementG(resolved.node) : null;
+            currentNodeG?.removeAttribute('transform');
+        }
         if (Point.isEquals(finalPoint, originPoint)) {
             updateDragPreview([0, 0]);
             resetDragState();
             return;
-        }
-        const nodeG = PlaitElement.hasMounted(node) ? PlaitElement.getElementG(node) : null;
-        nodeG?.removeAttribute('transform');
-
-        let path: number[] | null = null;
-        try {
-            path = PlaitBoard.findPath(board, node);
-        } catch {
-            path = null;
         }
 
         resetDragState();
@@ -220,14 +264,17 @@ export const withForceAtlasMoving = (board: PlaitBoard) => {
         if (syncedOrigination) {
             BoardTransforms.updateViewport(board, syncedOrigination);
         }
-        if (path) {
-            Transforms.setNode(board, { points: [finalPoint] }, path);
-        }
+        Transforms.setNode(board, { points: [finalPoint] }, resolved.path);
     };
 
     const cancelDrag = () => {
         if (draggingNode && originPoint && isDraggingNode) {
-            updateDragPreview([0, 0]);
+            if (resolveCurrentDraggingTarget()) {
+                updateDragPreview([0, 0]);
+            } else {
+                const staleG = PlaitElement.hasMounted(draggingNode) ? PlaitElement.getElementG(draggingNode) : null;
+                staleG?.removeAttribute('transform');
+            }
         }
         resetDragState();
     };
@@ -241,6 +288,8 @@ export const withForceAtlasMoving = (board: PlaitBoard) => {
                     const path = PlaitBoard.findPath(board, hitNode);
                     parentElement = PlaitNode.parent(board, path) as ForceAtlasElement;
                     draggingNode = hitNode;
+                    draggingGraphId = parentElement.id;
+                    draggingNodeId = hitNode.id;
                     relatedEdges = getEdgesInSourceOrTarget(hitNode.id, parentElement);
                     pointerId = event.pointerId;
                     startScreenPoint = [event.x, event.y];
@@ -304,8 +353,7 @@ export const withForceAtlasMoving = (board: PlaitBoard) => {
 
         if (!isHandMode(board) && PlaitBoard.isPointer(board, PlaitPointerType.selection) && isMainPointer(event)) {
             const point = toViewBoxPoint(board, toHostPoint(board, event.x, event.y));
-            const hitNode = getHitForceAtlasNode(board, point);
-            if (!hitNode) {
+            if (!isHitElement(board, point)) {
                 return;
             }
         }

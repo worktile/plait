@@ -91,32 +91,42 @@ export function playNodeWaveAnimate(
     duration = DEFAULT_NODE_WAVE_DURATION
 ): AnimateOption {
     let stopped = false;
-    let anim = animate(
-        (t: number) => {
-            if (stopped) {
-                return;
+    let currentAnim: AnimateOption | null = null;
+
+    const runCycle = () => {
+        currentAnim = animate(
+            (t: number) => {
+                if (stopped) {
+                    return;
+                }
+                const radius = startRadius + (endRadius - startRadius) * t;
+                const opacity = 0.35 * (1 - t);
+                waveCircle.setAttribute('r', `${radius}`);
+                waveCircle.setAttribute('opacity', `${opacity}`);
+            },
+            duration,
+            easeOutCubic,
+            () => {
+                if (!stopped) {
+                    runCycle();
+                }
             }
-            const radius = startRadius + (endRadius - startRadius) * t;
-            const opacity = 0.35 * (1 - t);
-            waveCircle.setAttribute('r', `${radius}`);
-            waveCircle.setAttribute('opacity', `${opacity}`);
-        },
-        duration,
-        easeOutCubic,
-        () => {
-            if (!stopped) {
-                anim = playNodeWaveAnimate(waveCircle, startRadius, endRadius, duration);
-            }
-        }
-    );
+        );
+    };
+
+    runCycle();
     return {
         stop: () => {
             stopped = true;
-            anim.stop();
+            currentAnim?.stop();
+            currentAnim = null;
         },
         start: () => {
+            if (!stopped && currentAnim) {
+                return;
+            }
             stopped = false;
-            anim.start();
+            runCycle();
         }
     };
 }
