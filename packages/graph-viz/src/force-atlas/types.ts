@@ -25,6 +25,9 @@ export interface EdgeGeneratorData extends GeneratorExtraData {
     isTargetActive: boolean;
     direction: EdgeDirection;
     isTargetSelf?: boolean;
+    startRadius?: number;
+    endRadius?: number;
+    selfLoopAngle?: number;
 }
 
 export interface NodeGeneratorData extends GeneratorExtraData {

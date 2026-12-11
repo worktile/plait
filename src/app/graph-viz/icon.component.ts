@@ -1,5 +1,6 @@
-import { ChangeDetectionStrategy, Component, ElementRef, OnInit, inject } from '@angular/core';
-import { ForceAtlasNodeIconBaseComponent } from '@plait/graph-viz';
+import { ChangeDetectionStrategy, Component, ElementRef, Input, OnInit, inject } from '@angular/core';
+import { PlaitBoard } from '@plait/core';
+import { ForceAtlasNodeElement, ForceAtlasNodeIconBaseComponent, NodeIconItem } from '@plait/graph-viz';
 
 /* eslint-disable @angular-eslint/component-selector */
 @Component({
@@ -27,6 +28,12 @@ import { ForceAtlasNodeIconBaseComponent } from '@plait/graph-viz';
     changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class IconComponent extends ForceAtlasNodeIconBaseComponent implements OnInit {
+    @Input() declare board: PlaitBoard;
+
+    @Input() declare iconItem: NodeIconItem;
+
+    @Input() declare element: ForceAtlasNodeElement;
+
     elementRef = inject(ElementRef<HTMLElement>);
 
     nativeElement(): HTMLElement {

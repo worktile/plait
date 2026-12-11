@@ -1,19 +1,12 @@
-import { ChangeDetectionStrategy, Component, HostBinding, OnInit, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, HostBinding, OnDestroy, OnInit, inject } from '@angular/core';
+import { PlaitBoard, PlaitBoardOptions, PlaitElement, PlaitPlugin, PlaitTheme, Viewport, getSelectedElements } from '@plait/core';
 import {
-    PlaitBoard,
-    PlaitBoardOptions,
-    PlaitTheme,
-    Viewport,
-    PlaitPlugin,
-    PlaitOperation,
-    BoardTransforms,
-    getSelectedElements,
-    toViewBoxPoint,
-    toHostPoint,
-    getHitElementsByPoint,
-    PlaitElement
-} from '@plait/core';
-import { ForceAtlasElement, withForceAtlas } from '@plait/graph-viz';
+    ForceAtlasElement,
+    moveForceAtlasNodeToCenter,
+    onForceAtlasNodeInteraction,
+    stopForceAtlasViewportAnimate,
+    withForceAtlas
+} from '@plait/graph-viz';
 import { AppZoomToolbarComponent } from '../components/zoom-toolbar/zoom-toolbar.component';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Params } from '@angular/router';
@@ -28,7 +21,7 @@ import { getData } from './mock-force-atlas-wiki';
     templateUrl: './graph-viz.component.html',
     imports: [PlaitBoardComponent, FormsModule, AppZoomToolbarComponent]
 })
-export class BasicGraphVizComponent implements OnInit {
+export class BasicGraphVizComponent implements OnInit, OnDestroy {
     private activeRoute = inject(ActivatedRoute);
 
     @HostBinding('class') hostClass = 'app-graph-viz';
@@ -49,9 +42,9 @@ export class BasicGraphVizComponent implements OnInit {
 
     board!: PlaitBoard;
 
-    hasViewportMoved = false;
-
     currentNodeId: null | string = null;
+
+    private unsubscribeNodeInteraction: (() => void) | null = null;
 
     constructor() {}
 
@@ -69,13 +62,24 @@ export class BasicGraphVizComponent implements OnInit {
         });
     }
 
+    ngOnDestroy(): void {
+        this.unsubscribeNodeInteraction?.();
+        this.unsubscribeNodeInteraction = null;
+        if (this.board) {
+            stopForceAtlasViewportAnimate(this.board);
+        }
+    }
+
     fetchForceAtlasData(index: number = 0) {
         setTimeout(() => {
             this.value = getData(index);
             setTimeout(() => {
+                if (!this.board || !PlaitBoard.isAlive(this.board)) {
+                    return;
+                }
                 const selectedElement = getSelectedElements(this.board)[0];
                 if (selectedElement) {
-                    this.moveBoardToCenter(selectedElement);
+                    this.moveBoardToCenter(selectedElement, false);
                 }
             }, 0);
         }, 300);
@@ -84,10 +88,6 @@ export class BasicGraphVizComponent implements OnInit {
     onChange(event: OnChangeData) {
         const selectedElements = getSelectedElements(this.board);
         const selectedElement = selectedElements[0];
-        const isSetViewport = event.operations.length && event.operations.every((op) => PlaitOperation.isSetViewportOperation(op));
-        if (isSetViewport) {
-            this.hasViewportMoved = true;
-        }
         if (selectedElement) {
             this.currentNodeId = selectedElement.id;
         }
@@ -95,68 +95,20 @@ export class BasicGraphVizComponent implements OnInit {
 
     afterBoardInitialized(board: PlaitBoard) {
         this.board = board;
-        const { pointerUp } = board;
-
-        let timeoutId: any = null;
-        let clickCount: number = 0;
-
-        // simulate db click event and prevent pointerUp event when trigger db click
-        board.pointerUp = (e) => {
-            console.log('anyway up');
-            // prevent set_selection in pointerUp when viewport is moving
-            if (PlaitBoard.getBoardContainer(board).classList.contains('viewport-moving')) {
-                return;
+        this.unsubscribeNodeInteraction?.();
+        this.unsubscribeNodeInteraction = onForceAtlasNodeInteraction(board, {
+            onNodeClick: (node) => {
+                this.moveBoardToCenter(node, true);
+            },
+            onNodeDoubleClick: (node) => {
+                console.log(`hit target: ${node.id}`);
             }
-            clickCount = clickCount + 1;
-            if (clickCount >= 2) {
-                console.log('trigger db click');
-                const targetNodeElement = getHitForceAtlasNode(board, e);
-                if (targetNodeElement) {
-                    console.log(`hit target: ${targetNodeElement.label}`);
-                }
-                if (timeoutId) {
-                    clearTimeout(timeoutId);
-                }
-                clickCount = 0;
-                return;
-            }
-            timeoutId = setTimeout(() => {
-                clickCount = 0;
-                const targetNodeElement = getHitForceAtlasNode(board, e);
-                if (targetNodeElement) {
-                    if (this.hasViewportMoved || (!this.hasViewportMoved && this.currentNodeId !== targetNodeElement.id)) {
-                        console.log('move to center');
-                        this.moveBoardToCenter(targetNodeElement);
-                        // to wait moving completing and mark viewport as unmoved
-                        setTimeout(() => {
-                            this.hasViewportMoved = false;
-                        }, 0);
-                    }
-                }
-                timeoutId = null;
-                console.log('trigger up');
-                pointerUp(e);
-            }, 250);
-        };
+        });
     }
 
-    moveBoardToCenter(selectedElement: PlaitElement) {
-        if (selectedElement && selectedElement.points) {
-            setTimeout(() => {
-                BoardTransforms.moveToCenter(this.board, selectedElement.points![0]);
-                setTimeout(() => {
-                    this.hasViewportMoved = false;
-                }, 0);
-            }, 0);
+    moveBoardToCenter(selectedElement: PlaitElement, animate = true) {
+        if (selectedElement && selectedElement.points?.length) {
+            moveForceAtlasNodeToCenter(this.board, selectedElement.points[0], { animate });
         }
     }
 }
-
-export const getHitForceAtlasNode = (board: PlaitBoard, e: PointerEvent) => {
-    const point = toViewBoxPoint(board, toHostPoint(board, e.x, e.y));
-    const hitElements = getHitElementsByPoint(board, point);
-    if (hitElements.length > 0 && ForceAtlasElement.isForceAtlasNodeElement(hitElements[0])) {
-        return hitElements[0];
-    }
-    return null;
-};

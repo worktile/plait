@@ -2,13 +2,13 @@ import {
     isHitElement,
     PlaitBoard,
     PlaitElement,
+    PlaitNode,
     PlaitOptionsBoard,
     PlaitPluginElementContext,
     PlaitPluginKey,
     PlaitPointerType,
     Point,
     RectangleClient,
-    Selection,
     setSelectionOptions,
     toHostPoint,
     toViewBoxPoint,
@@ -18,11 +18,12 @@ import { ForceAtlasFlavour } from './force-atlas.flavour';
 import { ForceAtlasNodeFlavour } from './node.flavour';
 import { ForceAtlasEdgeFlavour } from './edge.flavour';
 import { ForceAtlasElement } from '../interfaces';
-import { isHitNode } from './utils/node';
+import { getNodeRectangle, getNodes, isHitNode } from './utils/node';
 import { withNodeIcon } from './with-node-icon';
+import { withForceAtlasMoving } from './with-force-atlas-moving';
 
 export const withForceAtlas = (board: PlaitBoard) => {
-    const { drawElement, getRectangle, isRectangleHit, isHit, isInsidePoint, isMovable, isAlign, getRelatedFragment } = board;
+    const { drawElement, getRectangle, isRectangleHit, isHit, isInsidePoint } = board;
 
     board.drawElement = (context: PlaitPluginElementContext) => {
         if (ForceAtlasElement.isForceAtlas(context.element)) {
@@ -36,29 +37,37 @@ export const withForceAtlas = (board: PlaitBoard) => {
     };
 
     board.getRectangle = (element: PlaitElement) => {
-        if (element.type === 'force-atlas') {
-            return {
-                width: 0,
-                height: 0,
-                x: 0,
-                y: 0
-            };
+        if (ForceAtlasElement.isForceAtlas(element)) {
+            const nodes = getNodes(element as ForceAtlasElement).filter((node) => node.points?.length);
+            if (nodes.length === 0) {
+                return { width: 0, height: 0, x: 0, y: 0 };
+            }
+            return RectangleClient.getBoundingRectangle(nodes.map((node) => getNodeRectangle(node)));
         } else if (ForceAtlasElement.isForceAtlasNodeElement(element)) {
-            return RectangleClient.getRectangleByPoints(element.points || []);
+            return getNodeRectangle(element);
         } else if (ForceAtlasElement.isForceAtlasEdgeElement(element)) {
-            return {
-                width: 0,
-                height: 0,
-                x: 0,
-                y: 0
-            };
+            try {
+                const parent = PlaitNode.parent(board, PlaitBoard.findPath(board, element)) as ForceAtlasElement;
+                const sourceNode = getNodes(parent, (node) => node.id === element.source)[0];
+                const targetNode = getNodes(parent, (node) => node.id === element.target)[0];
+                const rects: RectangleClient[] = [];
+                if (sourceNode?.points?.length) {
+                    rects.push(getNodeRectangle(sourceNode));
+                }
+                if (targetNode?.points?.length) {
+                    rects.push(getNodeRectangle(targetNode));
+                }
+                if (rects.length > 0) {
+                    return RectangleClient.getBoundingRectangle(rects);
+                }
+            } catch {
+                // fallback when edge path is not yet registered
+            }
+            return { width: 0, height: 0, x: 0, y: 0 };
         }
         return getRectangle(element);
     };
 
-    board.isRectangleHit = (element: PlaitElement, selection: Selection) => {
-        return isRectangleHit(element, selection);
-    };
     board.isRectangleHit = (element, range) => {
         if (ForceAtlasElement.isForceAtlasNodeElement(element)) {
             return isHitNode(element, [range.anchor, range.focus]);
@@ -87,5 +96,5 @@ export const withForceAtlas = (board: PlaitBoard) => {
         }
     });
 
-    return withNodeIcon(board);
+    return withNodeIcon(withForceAtlasMoving(board));
 };

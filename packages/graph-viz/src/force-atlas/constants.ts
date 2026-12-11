@@ -13,11 +13,39 @@ export const DEFAULT_ACTIVE_NODE_SIZE_MULTIPLIER = 1.2;
 
 export const DEFAULT_ACTIVE_WAVE_NODE_SIZE_MULTIPLIER = 1.5;
 
+export const DEFAULT_ACTIVE_WAVE_MAX_SIZE_MULTIPLIER = 1.85;
+
+export const DEFAULT_NODE_WAVE_DURATION = 1600;
+
+export const DEFAULT_MOVE_TO_CENTER_DURATION = 280;
+
+export const DEFAULT_VIEWPORT_ZOOM_DURATION = 220;
+
+export const DEFAULT_INCREMENTAL_FADE_DURATION = 280;
+
+export const NODE_WAVE_CLASS_NAME = 'force-atlas-node-wave';
+
+export const NODE_CLASS_NAME = 'force-atlas-node';
+
+export const NODE_DRAG_THRESHOLD = 4;
+
+export const LAYOUT_IDEAL_EDGE_LENGTH_SMALL = 185;
+
+export const LAYOUT_IDEAL_EDGE_LENGTH_LARGE = 155;
+
+export const LAYOUT_NODE_MIN_GAP_X = 135;
+
+export const LAYOUT_NODE_MIN_GAP_Y = 115;
+
+export const INCREMENTAL_NODE_RADIUS = 185;
+
+export const INCREMENTAL_NODE_MIN_DISTANCE = 135;
+
 export const DEFAULT_NODE_LABEL_MARGIN_TOP = 4;
 
 export const DEFAULT_NODE_LABEL_FONT_SIZE = 12;
 
-export const DEFAULT_NODE_LABEL_WIDTH = 72;
+export const DEFAULT_NODE_LABEL_WIDTH = 104;
 
 export const DEFAULT_NODE_LABEL_HEIGHT = 22;
 
@@ -55,7 +83,7 @@ export const DEFAULT_LINE_STYLES = {
     color: {
         [EdgeDirection.IN]: '#73D897',
         [EdgeDirection.OUT]: '#6698FF',
-        [EdgeDirection.NONE]: `#eee`
+        [EdgeDirection.NONE]: `#dcdcdc`
     },
     opacity: {
         [EdgeDirection.IN]: 0.4,

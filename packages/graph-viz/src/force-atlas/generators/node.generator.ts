@@ -1,14 +1,28 @@
 import { PlaitBoard, createForeignObject, createG, normalizePoint } from '@plait/core';
-import { Generator, RenderComponentRef } from '@plait/common';
+import { AnimateOption, Generator, RenderComponentRef } from '@plait/common';
 import { ForceAtlasNodeElement } from '../../interfaces';
 import { drawNode } from '../utils/draw';
 import { NodeGeneratorData } from '../types';
 import { ForceAtlasNodeIconBoard, NodeIconProps } from '../with-node-icon';
-import { ACTIVE_NODE_ICON_CLASS_NAME, ACTIVE_NODE_ICON_FONT_SIZE, NODE_ICON_CLASS_NAME } from '../constants';
-import { getNodeIcon } from '../utils/node';
+import {
+    ACTIVE_NODE_ICON_CLASS_NAME,
+    ACTIVE_NODE_ICON_FONT_SIZE,
+    DEFAULT_ACTIVE_NODE_SIZE_MULTIPLIER,
+    DEFAULT_ACTIVE_WAVE_MAX_SIZE_MULTIPLIER,
+    DEFAULT_NODE_SIZE,
+    NODE_ICON_CLASS_NAME,
+    NODE_WAVE_CLASS_NAME
+} from '../constants';
+import { getNodeIcon, playNodeWaveAnimate } from '../utils/node';
 
 export class ForceAtlasNodeGenerator extends Generator<ForceAtlasNodeElement, NodeGeneratorData> {
     static key = 'force-atlas-node';
+
+    private iconRef?: RenderComponentRef<NodeIconProps>;
+
+    private waveAnimation?: AnimateOption;
+
+    private lastData?: NodeGeneratorData;
 
     constructor(board: PlaitBoard) {
         super(board);
@@ -18,15 +32,34 @@ export class ForceAtlasNodeGenerator extends Generator<ForceAtlasNodeElement, No
         return true;
     }
 
+    getLastData(): NodeGeneratorData | undefined {
+        return this.lastData;
+    }
+
     draw(element: ForceAtlasNodeElement, data: NodeGeneratorData) {
-        const iconRef = this.drawIcon(element, data);
-        return drawNode(this.board, element, element?.points?.[0] || [0, 0], { ...data, iconG: iconRef.iconG });
+        this.cleanupResources();
+        this.lastData = { ...data };
+        const { ref, iconG } = this.drawIcon(element, data);
+        this.iconRef = ref;
+        const nodeG = drawNode(this.board, element, element?.points?.[0] || [0, 0], { ...data, iconG });
+        if (data.isActive) {
+            const waveCircle = nodeG.querySelector(`.${NODE_WAVE_CLASS_NAME}`) as SVGCircleElement | null;
+            if (waveCircle) {
+                const diameter = (element.size ?? DEFAULT_NODE_SIZE) * DEFAULT_ACTIVE_NODE_SIZE_MULTIPLIER;
+                this.waveAnimation = playNodeWaveAnimate(
+                    waveCircle,
+                    diameter / 2,
+                    (diameter * DEFAULT_ACTIVE_WAVE_MAX_SIZE_MULTIPLIER) / 2
+                );
+            }
+        }
+        return nodeG;
     }
 
     drawIcon(element: ForceAtlasNodeElement, data: NodeGeneratorData) {
         const iconG = createG();
         let { x, y } = normalizePoint(element.points?.[0] || [0, 0]);
-        const size = element.size!;
+        const size = element.size ?? DEFAULT_NODE_SIZE;
         const foreignObject = createForeignObject(x - size / 2, y - size / 2, size, size);
         iconG.append(foreignObject);
         const container = document.createElement('div');
@@ -47,5 +80,18 @@ export class ForceAtlasNodeGenerator extends Generator<ForceAtlasNodeElement, No
         };
         const ref = (this.board as unknown as ForceAtlasNodeIconBoard).renderNodeIcon(container, props);
         return { ref, iconG };
+    }
+
+    private cleanupResources() {
+        this.waveAnimation?.stop();
+        this.waveAnimation = undefined;
+        this.iconRef?.destroy();
+        this.iconRef = undefined;
+    }
+
+    destroy(): void {
+        this.cleanupResources();
+        this.lastData = undefined;
+        super.destroy();
     }
 }
