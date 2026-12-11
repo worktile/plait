@@ -1,4 +1,5 @@
 import {
+    BoardTransforms,
     ELEMENT_TO_REF,
     NODE_TO_CONTAINER_G,
     NODE_TO_G,
@@ -10,6 +11,7 @@ import {
     createG,
     Transforms,
     getSelectedElements,
+    getViewportOrigination,
     setupTestingBoard,
     withHandPointer,
     withOptions,
@@ -30,7 +32,14 @@ import { ForceAtlasNodeGenerator } from './generators/node.generator';
 import { ForceAtlasNodeHoverEvent, onForceAtlasNodeHover, onForceAtlasNodeInteraction } from './utils/hover';
 import { layoutForceAtlasNodes, relayoutForceAtlas } from './utils/layout';
 import { getHitForceAtlasNode, playNodeWaveAnimate } from './utils/node';
-import { fitForceAtlasViewport, getForceAtlasTransientZoom, onForceAtlasViewportZoomChange, zoomForceAtlas } from './utils/viewport';
+import {
+    fitForceAtlasViewport,
+    getForceAtlasTransientZoom,
+    moveForceAtlasNodeToCenter,
+    onForceAtlasViewportZoomChange,
+    stopForceAtlasViewportAnimate,
+    zoomForceAtlas
+} from './utils/viewport';
 import { getEdgeGenerator } from './utils/edge';
 import { withForceAtlas } from './with-force-atlas';
 import { ForceAtlasNodeIconBoard } from './with-node-icon';
@@ -720,6 +729,163 @@ describe('force-atlas', () => {
             board.pointerDown(new PointerEvent('pointerdown', { pointerId: 1, button: 0, clientX: 200, clientY: 200 }));
             board.pointerUp(new PointerEvent('pointerup', { pointerId: 1, button: 0, clientX: 200, clientY: 200 }));
             expect(doubleClicked).toEqual(['n1']);
+
+            unsubscribe();
+        });
+
+        it('should preserve Ctrl+wheel zoom applied on SVG host when interrupting a viewport animation', () => {
+            let now = 0;
+            let nextRafId = 1;
+            const pending = new Map<number, FrameRequestCallback>();
+            spyOn(window.performance, 'now').and.callFake(() => now);
+            spyOn(window, 'requestAnimationFrame').and.callFake((cb: FrameRequestCallback) => {
+                const id = nextRafId++;
+                pending.set(id, cb);
+                return id;
+            });
+            spyOn(window, 'cancelAnimationFrame').and.callFake((id: number) => {
+                pending.delete(id);
+            });
+
+            const boardContainer = PlaitBoard.getBoardContainer(board);
+            const viewportContainer = PlaitBoard.getViewportContainer(board);
+            const host = PlaitBoard.getHost(board);
+            viewportContainer.appendChild(host);
+            boardContainer.appendChild(viewportContainer);
+            document.body.appendChild(boardContainer);
+            spyOn(boardContainer, 'getBoundingClientRect').and.returnValue({
+                x: 0,
+                y: 0,
+                top: 0,
+                left: 0,
+                right: 800,
+                bottom: 600,
+                width: 800,
+                height: 600,
+                toJSON: () => ({})
+            } as DOMRect);
+
+            // Simulate angular-board's bubbling wheel zoom listener on the SVG host
+            const handleHostWheel = (event: WheelEvent) => {
+                if (event.ctrlKey || event.metaKey) {
+                    BoardTransforms.updateZoom(board, board.viewport.zoom + 0.13);
+                }
+            };
+            host.addEventListener('wheel', handleHostWheel);
+
+            board.viewport = { zoom: 1, origination: [0, 0] };
+            zoomForceAtlas(board, 2, { animate: true, duration: 200 });
+
+            // Advance animation partway (~1.7x)
+            now = 65;
+            const midEntries = Array.from(pending.entries());
+            pending.clear();
+            midEntries.forEach(([, cb]) => cb(now));
+            const animatedZoomBeforeWheel = getForceAtlasTransientZoom(board);
+            expect(animatedZoomBeforeWheel).toBeGreaterThan(1.5);
+
+            // Dispatch Ctrl+wheel on the SVG host (just like a real browser wheel gesture)
+            host.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, ctrlKey: true, deltaY: -100 }));
+
+            expect(pending.size).toBe(0);
+            expect(board.viewport.zoom).toBeCloseTo(animatedZoomBeforeWheel + 0.13, 3);
+            expect(getForceAtlasTransientZoom(board)).toBeCloseTo(animatedZoomBeforeWheel + 0.13, 3);
+
+            host.removeEventListener('wheel', handleHostWheel);
+            boardContainer.remove();
+        });
+
+        it('should sync board.viewport origination and zoom when stopping an active animation explicitly', () => {
+            let now = 0;
+            let nextRafId = 1;
+            const pending = new Map<number, FrameRequestCallback>();
+            spyOn(window.performance, 'now').and.callFake(() => now);
+            spyOn(window, 'requestAnimationFrame').and.callFake((cb: FrameRequestCallback) => {
+                const id = nextRafId++;
+                pending.set(id, cb);
+                return id;
+            });
+            spyOn(window, 'cancelAnimationFrame').and.callFake((id: number) => {
+                pending.delete(id);
+            });
+            const boardContainer = PlaitBoard.getBoardContainer(board);
+            const viewportContainer = PlaitBoard.getViewportContainer(board);
+            const host = PlaitBoard.getHost(board);
+            viewportContainer.appendChild(host);
+            boardContainer.appendChild(viewportContainer);
+            document.body.appendChild(boardContainer);
+            boardContainer.style.width = '800px';
+            boardContainer.style.height = '600px';
+            viewportContainer.style.width = '800px';
+            viewportContainer.style.height = '600px';
+            viewportContainer.style.overflow = 'auto';
+
+            // 1. Pan/center animation stopped mid-flight syncs board.viewport.origination
+            board.viewport = { zoom: 1, origination: [0, 0] };
+            moveForceAtlasNodeToCenter(board, [700, 500], { animate: true, duration: 200 });
+            const originationBeforeFrame: Point = [board.viewport.origination?.[0] ?? 0, board.viewport.origination?.[1] ?? 0];
+            now = 100;
+            Array.from(pending.values()).forEach((cb) => cb(now));
+            pending.clear();
+            const previewOrigination = getViewportOrigination(board)!;
+            expect(board.viewport.origination).toEqual(originationBeforeFrame);
+            expect(previewOrigination).not.toEqual(originationBeforeFrame);
+
+            stopForceAtlasViewportAnimate(board);
+            expect(board.viewport.origination).toEqual(previewOrigination);
+            expect(getViewportOrigination(board)).toEqual(previewOrigination);
+
+            // 2. Zoom animation stopped mid-flight syncs both zoom and origination
+            zoomForceAtlas(board, 1.8, { animate: true, duration: 200 });
+            now = 200;
+            Array.from(pending.values()).forEach((cb) => cb(now));
+            pending.clear();
+            const previewZoom = getForceAtlasTransientZoom(board);
+            const previewZoomOrigination = getViewportOrigination(board)!;
+            expect(board.viewport.origination).not.toEqual(previewZoomOrigination);
+
+            stopForceAtlasViewportAnimate(board);
+            expect(board.viewport.zoom).toBeCloseTo(previewZoom, 4);
+            expect(board.viewport.origination).toEqual(previewZoomOrigination);
+            expect(getViewportOrigination(board)).toEqual(previewZoomOrigination);
+            boardContainer.remove();
+        });
+
+        it('should clear double-click candidate and follow normal click path if the first-clicked node was removed', () => {
+            const clicked: string[] = [];
+            const doubleClicked: string[] = [];
+            const unsubscribe = onForceAtlasNodeInteraction(board, {
+                onNodeClick: (node) => clicked.push(node.id),
+                onNodeDoubleClick: (node) => doubleClicked.push(node.id)
+            });
+
+            // Click node1 at (200, 200)
+            board.pointerDown(new PointerEvent('pointerdown', { pointerId: 1, button: 0, clientX: 200, clientY: 200 }));
+            board.pointerUp(new PointerEvent('pointerup', { pointerId: 1, button: 0, clientX: 200, clientY: 200 }));
+            expect(clicked).toEqual(['n1']);
+
+            // Graph update removes node1 and places a different node3 at the same spot
+            const node3: ForceAtlasNodeElement = { id: 'n3', label: 'Node 3', icon: 'file-fill', size: 30, points: [[200, 200]] };
+            const replacedGraph: ForceAtlasElement = { id: 'graph-1', type: 'force-atlas', children: [node2, node3] };
+            [replacedGraph, node2, node3].forEach((el) => {
+                const g = createG();
+                NODE_TO_G.set(el, g);
+                NODE_TO_CONTAINER_G.set(el, g);
+            });
+            board.children = [replacedGraph];
+
+            // Second rapid click on the same spot should NOT double-click removed n1; it should click n3 normally
+            board.pointerDown(new PointerEvent('pointerdown', { pointerId: 1, button: 0, clientX: 200, clientY: 200 }));
+            board.pointerUp(new PointerEvent('pointerup', { pointerId: 1, button: 0, clientX: 200, clientY: 200 }));
+            expect(doubleClicked).toEqual([]);
+            expect(clicked).toEqual(['n1', 'n3']);
+
+            // Also verify empty spot after removal does not fire onNodeDoubleClick
+            board.children = [{ id: 'graph-1', type: 'force-atlas', children: [node2] }];
+            board.pointerDown(new PointerEvent('pointerdown', { pointerId: 1, button: 0, clientX: 200, clientY: 200 }));
+            board.pointerUp(new PointerEvent('pointerup', { pointerId: 1, button: 0, clientX: 200, clientY: 200 }));
+            expect(doubleClicked).toEqual([]);
+            expect(clicked).toEqual(['n1', 'n3']);
 
             unsubscribe();
         });

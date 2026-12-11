@@ -23,6 +23,7 @@ const BOARD_TO_VIEWPORT_ANIMATION_CANCEL = new WeakMap<PlaitBoard, () => void>()
 const BOARD_TO_TARGET_ZOOM = new WeakMap<PlaitBoard, number>();
 const BOARD_TO_TRANSIENT_ZOOM = new WeakMap<PlaitBoard, number>();
 const BOARD_TO_COMMITTED_ZOOM = new WeakMap<PlaitBoard, number>();
+const BOARD_TO_PENDING_PREVIEW = new WeakMap<PlaitBoard, { origination: Point; zoom: number }>();
 const BOARD_TO_ZOOM_LISTENERS = new WeakMap<PlaitBoard, Set<(zoom: number) => void>>();
 
 export interface ViewportAnimationOptions {
@@ -66,11 +67,12 @@ export function getForceAtlasTransientZoom(board: PlaitBoard): number {
     return BOARD_TO_TRANSIENT_ZOOM.get(board) ?? board.viewport.zoom;
 }
 
-function cancelActiveViewportAnimation(board: PlaitBoard, preserveCommittedZoom: boolean): void {
+function cancelActiveViewportAnimation(board: PlaitBoard, preservePendingPreview: boolean): void {
     BOARD_TO_TARGET_ZOOM.delete(board);
-    if (!preserveCommittedZoom) {
+    if (!preservePendingPreview) {
         BOARD_TO_TRANSIENT_ZOOM.delete(board);
         BOARD_TO_COMMITTED_ZOOM.delete(board);
+        BOARD_TO_PENDING_PREVIEW.delete(board);
     }
     const cancel = BOARD_TO_VIEWPORT_ANIMATION_CANCEL.get(board);
     if (cancel) {
@@ -80,7 +82,13 @@ function cancelActiveViewportAnimation(board: PlaitBoard, preserveCommittedZoom:
 }
 
 export function stopForceAtlasViewportAnimate(board: PlaitBoard): void {
-    cancelActiveViewportAnimation(board, false);
+    const pendingPreview = BOARD_TO_PENDING_PREVIEW.get(board);
+    cancelActiveViewportAnimation(board, !!pendingPreview);
+    if (pendingPreview && PlaitBoard.isAlive(board)) {
+        commitViewportTransform(board, pendingPreview.origination, pendingPreview.zoom);
+    } else {
+        cancelActiveViewportAnimation(board, false);
+    }
 }
 
 function commitViewportTransform(board: PlaitBoard, origination: Point, zoom: number): void {
@@ -88,6 +96,7 @@ function commitViewportTransform(board: PlaitBoard, origination: Point, zoom: nu
         return;
     }
     const committedZoom = BOARD_TO_COMMITTED_ZOOM.get(board);
+    BOARD_TO_PENDING_PREVIEW.delete(board);
     BOARD_TO_COMMITTED_ZOOM.delete(board);
     BOARD_TO_TRANSIENT_ZOOM.delete(board);
     BOARD_TO_TARGET_ZOOM.delete(board);
@@ -115,6 +124,7 @@ function previewViewportTransform(board: PlaitBoard, origination: Point, zoom: n
         }
     }
     updateViewportOrigination(board, origination);
+    BOARD_TO_PENDING_PREVIEW.set(board, { origination, zoom });
     if (isZooming) {
         BOARD_TO_TRANSIENT_ZOOM.set(board, zoom);
         notifyZoomListeners(board, zoom);
@@ -149,24 +159,18 @@ function animateViewportTransform(
     const viewportContainer = PlaitBoard.getViewportContainer(board);
     let cleaned = false;
     let animation: { stop: () => void } | null = null;
-    let currentZoom = startZoom;
-    let currentOrigination: Point = [
-        startCenter[0] - boardContainerRect.width / 2 / startZoom,
-        startCenter[1] - boardContainerRect.height / 2 / startZoom
-    ];
 
     const cleanupListeners = () => {
         if (cleaned) {
             return;
         }
         cleaned = true;
-        viewportContainer.removeEventListener('pointerdown', handleUserInterrupt);
-        viewportContainer.removeEventListener('wheel', handleUserInterrupt);
+        viewportContainer.removeEventListener('pointerdown', handleUserInterrupt, { capture: true });
+        viewportContainer.removeEventListener('wheel', handleUserInterrupt, { capture: true });
     };
 
     const handleUserInterrupt = () => {
-        cancelActiveViewportAnimation(board, true);
-        commitViewportTransform(board, currentOrigination, currentZoom);
+        stopForceAtlasViewportAnimate(board);
     };
 
     const cancel = () => {
@@ -174,8 +178,8 @@ function animateViewportTransform(
         cleanupListeners();
     };
 
-    viewportContainer.addEventListener('pointerdown', handleUserInterrupt, { passive: true });
-    viewportContainer.addEventListener('wheel', handleUserInterrupt, { passive: true });
+    viewportContainer.addEventListener('pointerdown', handleUserInterrupt, { capture: true, passive: true });
+    viewportContainer.addEventListener('wheel', handleUserInterrupt, { capture: true, passive: true });
     BOARD_TO_VIEWPORT_ANIMATION_CANCEL.set(board, cancel);
     BOARD_TO_TARGET_ZOOM.set(board, targetZoom);
 
@@ -192,8 +196,6 @@ function animateViewportTransform(
                 nextCenterX - boardContainerRect.width / 2 / nextZoom,
                 nextCenterY - boardContainerRect.height / 2 / nextZoom
             ];
-            currentZoom = nextZoom;
-            currentOrigination = nextOrigination;
             previewViewportTransform(board, nextOrigination, nextZoom, isZooming);
         },
         duration,
@@ -228,6 +230,7 @@ export function zoomForceAtlas(board: PlaitBoard, targetZoom: number, options: V
         } else {
             const committedZoom = BOARD_TO_COMMITTED_ZOOM.get(board);
             BOARD_TO_COMMITTED_ZOOM.delete(board);
+            BOARD_TO_PENDING_PREVIEW.delete(board);
             BOARD_TO_TRANSIENT_ZOOM.delete(board);
             if (typeof committedZoom === 'number') {
                 board.viewport = { ...board.viewport, zoom: committedZoom };

@@ -156,6 +156,10 @@ export function onForceAtlasNodeInteraction(board: PlaitBoard, handlers: ForceAt
             }
             const point = toViewBoxPoint(board, toHostPoint(board, event.x, event.y));
             const hitNode = getHitForceAtlasNode(board, point);
+            const existingCandidate = lastClickNode ? findForceAtlasNodeById(board, lastClickNode.id) : null;
+            if (lastClickNode && !existingCandidate) {
+                clearCandidate();
+            }
             const now = Date.now();
             const withinInterval = now - lastClickTime < doubleClickInterval;
             const isSameNodeDoubleClick = !!hitNode && !!lastClickNode && lastClickNode.id === hitNode.id && withinInterval;
@@ -166,11 +170,9 @@ export function onForceAtlasNodeInteraction(board: PlaitBoard, handlers: ForceAt
                 withinInterval &&
                 Math.hypot(event.x - lastClickScreenPoint[0], event.y - lastClickScreenPoint[1]) < DOUBLE_CLICK_SAME_SPOT_TOLERANCE;
 
-            if (handlers.onNodeDoubleClick && (isSameNodeDoubleClick || isSameSpotDoubleClick)) {
-                const candidate = lastClickNode!;
-                const targetNode = findForceAtlasNodeById(board, candidate.id) || candidate;
+            if (handlers.onNodeDoubleClick && existingCandidate && (isSameNodeDoubleClick || isSameSpotDoubleClick)) {
                 clearCandidate();
-                handlers.onNodeDoubleClick(targetNode, event);
+                handlers.onNodeDoubleClick(existingCandidate, event);
                 return;
             }
 
