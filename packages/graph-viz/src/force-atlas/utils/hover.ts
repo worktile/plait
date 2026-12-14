@@ -5,8 +5,8 @@ import { isForceAtlasNodeDragging } from '../with-force-atlas-moving';
 import { getHitForceAtlasNode } from './node';
 import { onForceAtlasViewportZoomChange } from './viewport';
 
-const DEFAULT_DOUBLE_CLICK_INTERVAL = 350;
-const DOUBLE_CLICK_SAME_SPOT_TOLERANCE = 10;
+const DEFAULT_DOUBLE_CLICK_INTERVAL = 280;
+const DOUBLE_CLICK_SAME_SPOT_TOLERANCE = 8;
 
 export interface ForceAtlasNodeHoverEvent {
     node: ForceAtlasNodeElement;
