@@ -13,6 +13,8 @@ import {
     getSelectedElements,
     getViewportOrigination,
     setupTestingBoard,
+    updateViewBox,
+    updateViewportOffset,
     withHandPointer,
     withOptions,
     withSelection
@@ -888,6 +890,132 @@ describe('force-atlas', () => {
             expect(clicked).toEqual(['n1', 'n3']);
 
             unsubscribe();
+        });
+
+        it('should fire double-click when onNodeClick triggers moveForceAtlasNodeToCenter on centered and off-center nodes', () => {
+            let now = 0;
+            let nextRafId = 1;
+            const pending = new Map<number, FrameRequestCallback>();
+            spyOn(window.performance, 'now').and.callFake(() => now);
+            spyOn(window, 'requestAnimationFrame').and.callFake((cb: FrameRequestCallback) => {
+                const id = nextRafId++;
+                pending.set(id, cb);
+                return id;
+            });
+            spyOn(window, 'cancelAnimationFrame').and.callFake((id: number) => {
+                pending.delete(id);
+            });
+
+            const boardContainer = PlaitBoard.getBoardContainer(board);
+            const viewportContainer = PlaitBoard.getViewportContainer(board);
+            const host = PlaitBoard.getHost(board);
+            viewportContainer.appendChild(host);
+            boardContainer.appendChild(viewportContainer);
+            document.body.appendChild(boardContainer);
+            boardContainer.style.width = '800px';
+            boardContainer.style.height = '600px';
+            viewportContainer.style.width = '800px';
+            viewportContainer.style.height = '600px';
+            viewportContainer.style.overflow = 'auto';
+
+            const zoomChanges: number[] = [];
+            const doubleClicked: string[] = [];
+            const unsubscribeZoom = onForceAtlasViewportZoomChange(board, (zoom) => zoomChanges.push(zoom));
+            const unsubscribeInteraction = onForceAtlasNodeInteraction(board, {
+                onNodeClick: (node) => {
+                    if (node.points?.length) {
+                        moveForceAtlasNodeToCenter(board, node.points[0], { animate: true, duration: 200 });
+                    }
+                },
+                onNodeDoubleClick: (node) => doubleClicked.push(node.id)
+            });
+
+            // 1. Node already at viewport center (n2 at [400, 300] with origination [0, 0] on 800x600 viewport):
+            // sync commit must not clear double-click candidate, and <=6px jitter must not drag node
+            board.viewport = { zoom: 1, origination: [0, 0] };
+            updateViewBox(board);
+            updateViewportOffset(board);
+            const getClientPoint = (worldPoint: Point): Point => {
+                const hostRect = host.getBoundingClientRect();
+                const viewBoxAttr = (host.getAttribute('viewBox') || '0 0 800 600').split(' ').map(Number);
+                return [
+                    hostRect.left + (worldPoint[0] - viewBoxAttr[0]) * board.viewport.zoom,
+                    hostRect.top + (worldPoint[1] - viewBoxAttr[1]) * board.viewport.zoom
+                ];
+            };
+            const centeredOrigin: Point = [node2.points![0][0], node2.points![0][1]];
+            const [n2ClientX, n2ClientY] = getClientPoint(centeredOrigin);
+            board.pointerDown(new PointerEvent('pointerdown', { pointerId: 1, button: 0, clientX: n2ClientX, clientY: n2ClientY }));
+            board.pointerUp(new PointerEvent('pointerup', { pointerId: 1, button: 0, clientX: n2ClientX, clientY: n2ClientY }));
+            expect(pending.size).toBe(0);
+            board.pointerDown(new PointerEvent('pointerdown', { pointerId: 1, button: 0, clientX: n2ClientX, clientY: n2ClientY }));
+            board.pointerMove(new PointerEvent('pointermove', { pointerId: 1, button: 0, clientX: n2ClientX + 4, clientY: n2ClientY + 3 }));
+            board.pointerUp(new PointerEvent('pointerup', { pointerId: 1, button: 0, clientX: n2ClientX + 4, clientY: n2ClientY + 3 }));
+            expect(doubleClicked).toEqual(['n2']);
+            expect(zoomChanges).toEqual([]);
+            expect((board.children[0].children![1] as ForceAtlasNodeElement).points![0]).toEqual(centeredOrigin);
+
+            // 2. Off-center node (n1 at [200, 200] while center is [400, 300]):
+            // second click pointerdown must not stall pan animation mid-flight, and double-click must fire
+            const [n1ClientX, n1ClientY] = getClientPoint(node1.points![0]);
+            board.pointerDown(new PointerEvent('pointerdown', { pointerId: 2, button: 0, clientX: n1ClientX, clientY: n1ClientY }));
+            board.pointerUp(new PointerEvent('pointerup', { pointerId: 2, button: 0, clientX: n1ClientX, clientY: n1ClientY }));
+            expect(pending.size).toBeGreaterThan(0);
+
+            // Advance pan animation partway
+            now = 100;
+            const midFrames = Array.from(pending.values());
+            pending.clear();
+            midFrames.forEach((cb) => cb(now));
+            expect(pending.size).toBeGreaterThan(0);
+
+            // Dispatch real pointerdown on viewportContainer + board pointerDown/Up in place
+            const down2 = new PointerEvent('pointerdown', {
+                bubbles: true,
+                pointerId: 2,
+                button: 0,
+                clientX: n1ClientX,
+                clientY: n1ClientY
+            });
+            viewportContainer.dispatchEvent(down2);
+            board.pointerDown(down2);
+            const up2 = new PointerEvent('pointerup', {
+                bubbles: true,
+                pointerId: 2,
+                button: 0,
+                clientX: n1ClientX,
+                clientY: n1ClientY
+            });
+            window.dispatchEvent(up2);
+            board.pointerUp(up2);
+            expect(doubleClicked).toEqual(['n2', 'n1']);
+            expect(pending.size).toBeGreaterThan(0);
+
+            // Complete pan animation and verify n1 reaches center without stalling mid-flight
+            now = 250;
+            const endFrames = Array.from(pending.values());
+            pending.clear();
+            endFrames.forEach((cb) => cb(now));
+            expect(board.viewport.origination).toEqual([-200, -100]);
+            expect(zoomChanges).toEqual([]);
+
+            // 3. Dragging past threshold during pan animation still interrupts it
+            board.viewport = { zoom: 1, origination: [-200, -100] };
+            moveForceAtlasNodeToCenter(board, [400, 300], { animate: true, duration: 200 });
+            now = 350;
+            const dragMidFrames = Array.from(pending.values());
+            pending.clear();
+            dragMidFrames.forEach((cb) => cb(now));
+            expect(pending.size).toBeGreaterThan(0);
+            viewportContainer.dispatchEvent(
+                new PointerEvent('pointerdown', { bubbles: true, pointerId: 3, button: 0, clientX: 100, clientY: 100 })
+            );
+            window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 3, button: 0, clientX: 120, clientY: 100 }));
+            expect(pending.size).toBe(0);
+
+            unsubscribeInteraction();
+            unsubscribeZoom();
+            boardContainer.remove();
         });
     });
 

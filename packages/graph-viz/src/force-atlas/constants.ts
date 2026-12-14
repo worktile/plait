@@ -27,7 +27,7 @@ export const NODE_WAVE_CLASS_NAME = 'force-atlas-node-wave';
 
 export const NODE_CLASS_NAME = 'force-atlas-node';
 
-export const NODE_DRAG_THRESHOLD = 4;
+export const NODE_DRAG_THRESHOLD = 6;
 
 export const LAYOUT_IDEAL_EDGE_LENGTH_SMALL = 185;
 

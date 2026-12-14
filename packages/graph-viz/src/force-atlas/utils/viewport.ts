@@ -9,6 +9,7 @@ import {
     getRealScrollBarWidth,
     getRectangleByElements,
     getViewportOrigination,
+    isMainPointer,
     setIsFromViewportChange,
     setSVGViewBox,
     toHostPointFromViewBoxPoint,
@@ -17,7 +18,7 @@ import {
     updateViewportOffset,
     updateViewportOrigination
 } from '@plait/core';
-import { DEFAULT_MOVE_TO_CENTER_DURATION, DEFAULT_VIEWPORT_ZOOM_DURATION } from '../constants';
+import { DEFAULT_MOVE_TO_CENTER_DURATION, DEFAULT_VIEWPORT_ZOOM_DURATION, NODE_DRAG_THRESHOLD } from '../constants';
 
 const BOARD_TO_VIEWPORT_ANIMATION_CANCEL = new WeakMap<PlaitBoard, () => void>();
 const BOARD_TO_TARGET_ZOOM = new WeakMap<PlaitBoard, number>();
@@ -95,6 +96,7 @@ function commitViewportTransform(board: PlaitBoard, origination: Point, zoom: nu
     if (!PlaitBoard.isAlive(board)) {
         return;
     }
+    const prevZoom = BOARD_TO_TRANSIENT_ZOOM.get(board) ?? BOARD_TO_COMMITTED_ZOOM.get(board) ?? board.viewport.zoom;
     const committedZoom = BOARD_TO_COMMITTED_ZOOM.get(board);
     BOARD_TO_PENDING_PREVIEW.delete(board);
     BOARD_TO_COMMITTED_ZOOM.delete(board);
@@ -104,7 +106,9 @@ function commitViewportTransform(board: PlaitBoard, origination: Point, zoom: nu
         board.viewport = { ...board.viewport, zoom: committedZoom };
     }
     BoardTransforms.updateViewport(board, origination, zoom);
-    notifyZoomListeners(board, zoom);
+    if (Math.abs(zoom - prevZoom) >= 1e-4) {
+        notifyZoomListeners(board, zoom);
+    }
 }
 
 function previewViewportTransform(board: PlaitBoard, origination: Point, zoom: number, isZooming: boolean): void {
@@ -159,13 +163,42 @@ function animateViewportTransform(
     const viewportContainer = PlaitBoard.getViewportContainer(board);
     let cleaned = false;
     let animation: { stop: () => void } | null = null;
+    let pendingPointerId: number | null = null;
+    let pendingPointerStart: Point | null = null;
+
+    const clearPendingPointer = () => {
+        if (pendingPointerId === null) {
+            return;
+        }
+        pendingPointerId = null;
+        pendingPointerStart = null;
+        window.removeEventListener('pointermove', handlePendingPointerMove, { capture: true });
+        window.removeEventListener('pointerup', handlePendingPointerEnd, { capture: true });
+        window.removeEventListener('pointercancel', handlePendingPointerEnd, { capture: true });
+    };
+
+    const handlePendingPointerMove = (event: PointerEvent) => {
+        if (event.pointerId !== pendingPointerId || !pendingPointerStart) {
+            return;
+        }
+        if (Math.hypot(event.clientX - pendingPointerStart[0], event.clientY - pendingPointerStart[1]) > NODE_DRAG_THRESHOLD) {
+            stopForceAtlasViewportAnimate(board);
+        }
+    };
+
+    const handlePendingPointerEnd = (event: PointerEvent) => {
+        if (event.pointerId === pendingPointerId) {
+            clearPendingPointer();
+        }
+    };
 
     const cleanupListeners = () => {
         if (cleaned) {
             return;
         }
         cleaned = true;
-        viewportContainer.removeEventListener('pointerdown', handleUserInterrupt, { capture: true });
+        clearPendingPointer();
+        viewportContainer.removeEventListener('pointerdown', handlePointerDown, { capture: true });
         viewportContainer.removeEventListener('wheel', handleUserInterrupt, { capture: true });
     };
 
@@ -173,12 +206,27 @@ function animateViewportTransform(
         stopForceAtlasViewportAnimate(board);
     };
 
+    const handlePointerDown = (event: PointerEvent) => {
+        if (isZooming || !isMainPointer(event)) {
+            stopForceAtlasViewportAnimate(board);
+            return;
+        }
+        // Defer interrupting a pure pan/center animation until pointer movement exceeds drag threshold
+        // so rapid double-clicks do not stall centering mid-flight.
+        clearPendingPointer();
+        pendingPointerId = event.pointerId;
+        pendingPointerStart = [event.clientX, event.clientY];
+        window.addEventListener('pointermove', handlePendingPointerMove, { capture: true, passive: true });
+        window.addEventListener('pointerup', handlePendingPointerEnd, { capture: true, passive: true });
+        window.addEventListener('pointercancel', handlePendingPointerEnd, { capture: true, passive: true });
+    };
+
     const cancel = () => {
         animation?.stop();
         cleanupListeners();
     };
 
-    viewportContainer.addEventListener('pointerdown', handleUserInterrupt, { capture: true, passive: true });
+    viewportContainer.addEventListener('pointerdown', handlePointerDown, { capture: true, passive: true });
     viewportContainer.addEventListener('wheel', handleUserInterrupt, { capture: true, passive: true });
     BOARD_TO_VIEWPORT_ANIMATION_CANCEL.set(board, cancel);
     BOARD_TO_TARGET_ZOOM.set(board, targetZoom);
@@ -236,7 +284,9 @@ export function zoomForceAtlas(board: PlaitBoard, targetZoom: number, options: V
                 board.viewport = { ...board.viewport, zoom: committedZoom };
             }
             BoardTransforms.updateZoom(board, clampedZoom);
-            notifyZoomListeners(board, clampedZoom);
+            if (Math.abs(clampedZoom - startZoom) >= 1e-4) {
+                notifyZoomListeners(board, clampedZoom);
+            }
         }
         return;
     }
