@@ -1,5 +1,7 @@
 # @plait/angular-board
 
+## 0.94.2
+
 ## 0.94.1
 
 ### Patch Changes

@@ -1,5 +1,11 @@
 # plait
 
+## 0.94.2
+
+### Patch Changes
+
+-   [#1176](https://github.com/worktile/plait/pull/1176) [`a3a12dec50aefc36235d3a9fa065b083810fb775`](https://github.com/worktile/plait/commit/a3a12dec50aefc36235d3a9fa065b083810fb775) Thanks [@Xwatson](https://github.com/Xwatson)! - Optimize force-atlas graph visualization: improve node spacing and spatial-indexed anti-overlap layout, support node dragging with edge auto-pan, unify smooth viewport preview/commit animations for centering/zooming/fit/relayout, preserve coordinates and refresh affected edge geometry on incremental graph updates, add unified node click/double-click/hover interaction APIs, add active node wave animation, and fix `BoardTransforms.moveToCenter` offset.
+
 ## 0.94.1
 
 ## 0.94.0

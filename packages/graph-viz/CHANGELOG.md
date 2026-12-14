@@ -1,5 +1,13 @@
 # @plait/graph-viz
 
+## 0.94.2
+
+### Patch Changes
+
+-   [#1177](https://github.com/worktile/plait/pull/1177) [`69f49af7b395e17729c0a2b8688cb4a86824b274`](https://github.com/worktile/plait/commit/69f49af7b395e17729c0a2b8688cb4a86824b274) Thanks [@Xwatson](https://github.com/Xwatson)! - Fix force-atlas node double-click and pan centering interruptions: only notify zoom listeners when zoom changes, stop interrupting pure pan animations on pointerdown while still canceling on hand panning or wheel, and re-align drag start coordinates when dragging begins during a pan animation.
+
+-   [#1176](https://github.com/worktile/plait/pull/1176) [`a3a12dec50aefc36235d3a9fa065b083810fb775`](https://github.com/worktile/plait/commit/a3a12dec50aefc36235d3a9fa065b083810fb775) Thanks [@Xwatson](https://github.com/Xwatson)! - Optimize force-atlas graph visualization: improve node spacing and spatial-indexed anti-overlap layout, support node dragging with edge auto-pan, unify smooth viewport preview/commit animations for centering/zooming/fit/relayout, preserve coordinates and refresh affected edge geometry on incremental graph updates, add unified node click/double-click/hover interaction APIs, add active node wave animation, and fix `BoardTransforms.moveToCenter` offset.
+
 ## 0.94.1
 
 ## 0.94.0
