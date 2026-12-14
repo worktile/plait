@@ -9,6 +9,7 @@ import {
     getRealScrollBarWidth,
     getRectangleByElements,
     getViewportOrigination,
+    isHandMode,
     setIsFromViewportChange,
     setSVGViewBox,
     toHostPointFromViewBoxPoint,
@@ -95,6 +96,7 @@ function commitViewportTransform(board: PlaitBoard, origination: Point, zoom: nu
     if (!PlaitBoard.isAlive(board)) {
         return;
     }
+    const prevZoom = getForceAtlasTransientZoom(board);
     const committedZoom = BOARD_TO_COMMITTED_ZOOM.get(board);
     BOARD_TO_PENDING_PREVIEW.delete(board);
     BOARD_TO_COMMITTED_ZOOM.delete(board);
@@ -104,7 +106,9 @@ function commitViewportTransform(board: PlaitBoard, origination: Point, zoom: nu
         board.viewport = { ...board.viewport, zoom: committedZoom };
     }
     BoardTransforms.updateViewport(board, origination, zoom);
-    notifyZoomListeners(board, zoom);
+    if (Math.abs(zoom - prevZoom) >= 1e-4) {
+        notifyZoomListeners(board, zoom);
+    }
 }
 
 function previewViewportTransform(board: PlaitBoard, origination: Point, zoom: number, isZooming: boolean): void {
@@ -165,7 +169,9 @@ function animateViewportTransform(
             return;
         }
         cleaned = true;
-        viewportContainer.removeEventListener('pointerdown', handleUserInterrupt, { capture: true });
+        if (isZooming) {
+            viewportContainer.removeEventListener('pointerdown', handleUserInterrupt, { capture: true });
+        }
         viewportContainer.removeEventListener('wheel', handleUserInterrupt, { capture: true });
     };
 
@@ -178,7 +184,9 @@ function animateViewportTransform(
         cleanupListeners();
     };
 
-    viewportContainer.addEventListener('pointerdown', handleUserInterrupt, { capture: true, passive: true });
+    if (isZooming) {
+        viewportContainer.addEventListener('pointerdown', handleUserInterrupt, { capture: true, passive: true });
+    }
     viewportContainer.addEventListener('wheel', handleUserInterrupt, { capture: true, passive: true });
     BOARD_TO_VIEWPORT_ANIMATION_CANCEL.set(board, cancel);
     BOARD_TO_TARGET_ZOOM.set(board, targetZoom);
@@ -187,6 +195,10 @@ function animateViewportTransform(
         (progress: number) => {
             if (!PlaitBoard.isAlive(board)) {
                 stopForceAtlasViewportAnimate(board);
+                return;
+            }
+            if (!isZooming && isHandMode(board)) {
+                cancelActiveViewportAnimation(board, false);
                 return;
             }
             const nextZoom = isZooming ? startZoom + (targetZoom - startZoom) * progress : targetZoom;
@@ -201,9 +213,10 @@ function animateViewportTransform(
         duration,
         easeOutCubic,
         () => {
-            if (BOARD_TO_VIEWPORT_ANIMATION_CANCEL.get(board) === cancel) {
-                BOARD_TO_VIEWPORT_ANIMATION_CANCEL.delete(board);
+            if (BOARD_TO_VIEWPORT_ANIMATION_CANCEL.get(board) !== cancel) {
+                return;
             }
+            BOARD_TO_VIEWPORT_ANIMATION_CANCEL.delete(board);
             cleanupListeners();
             commitViewportTransform(board, targetOrigination, targetZoom);
         }
@@ -236,7 +249,9 @@ export function zoomForceAtlas(board: PlaitBoard, targetZoom: number, options: V
                 board.viewport = { ...board.viewport, zoom: committedZoom };
             }
             BoardTransforms.updateZoom(board, clampedZoom);
-            notifyZoomListeners(board, clampedZoom);
+            if (Math.abs(clampedZoom - startZoom) >= 1e-4) {
+                notifyZoomListeners(board, clampedZoom);
+            }
         }
         return;
     }

@@ -316,6 +316,7 @@ export const withForceAtlasMoving = (board: PlaitBoard) => {
                 BOARD_TO_DRAGGING_NODE.set(board, true);
                 setDragging(board, true);
                 stopForceAtlasViewportAnimate(board);
+                startPoint = toViewBoxPoint(board, toHostPoint(board, startScreenPoint[0], startScreenPoint[1]));
                 PlaitBoard.getBoardContainer(board).classList.add('element-moving');
             }
             if (isDraggingNode) {
