@@ -1,6 +1,7 @@
 import { animate, easeOutCubic } from '@plait/common';
 import {
     BoardTransforms,
+    MIN_ZOOM,
     PlaitBoard,
     PlaitElement,
     Point,
@@ -224,8 +225,8 @@ function animateViewportTransform(
 }
 
 export function zoomForceAtlas(board: PlaitBoard, targetZoom: number, options: ViewportAnimationOptions = {}): void {
-    const clampedZoom = clampZoomLevel(targetZoom);
     const startZoom = getForceAtlasTransientZoom(board);
+    const clampedZoom = clampZoomLevel(targetZoom, Math.min(startZoom, MIN_ZOOM));
     cancelActiveViewportAnimation(board, true);
 
     const { animate: shouldAnimate = true, duration = DEFAULT_VIEWPORT_ZOOM_DURATION } = options;
@@ -283,7 +284,8 @@ export function fitForceAtlasViewport(board: PlaitBoard, options: FitForceAtlasV
         elementHostBox.height > 0 &&
         (viewportWidth < elementHostBox.width || viewportHeight < elementHostBox.height)
     ) {
-        targetZoom = clampZoomLevel(Math.min(viewportWidth / elementHostBox.width, viewportHeight / elementHostBox.height));
+        // A large graph can require a smaller scale than the manual wheel zoom minimum.
+        targetZoom = Math.min(viewportWidth / elementHostBox.width, viewportHeight / elementHostBox.height);
     }
 
     const scrollBarWidth = getRealScrollBarWidth(board);

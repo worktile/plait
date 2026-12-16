@@ -16,6 +16,7 @@ import {
     updateViewportOrigination
 } from '@plait/core';
 import { ForceAtlasEdgeElement, ForceAtlasElement, ForceAtlasNodeElement } from '../interfaces';
+import { previewNodeMove } from './viewport-render';
 import { NODE_DRAG_THRESHOLD } from './constants';
 import { getEdgeGenerator, getEdgesInSourceOrTarget } from './utils/edge';
 import { getHitForceAtlasNode, getNodeById } from './utils/node';
@@ -188,13 +189,17 @@ export const withForceAtlasMoving = (board: PlaitBoard) => {
             relatedEdges = getEdgesInSourceOrTarget(resolved.node.id, resolved.graph);
         }
         const nodeG = PlaitElement.hasMounted(draggingNode) ? PlaitElement.getElementG(draggingNode) : null;
-        if (offset[0] === 0 && offset[1] === 0) {
+        const atOrigin = offset[0] === 0 && offset[1] === 0;
+        if (atOrigin) {
             nodeG?.removeAttribute('transform');
         } else {
             nodeG?.setAttribute('transform', `translate(${offset[0]}, ${offset[1]})`);
         }
 
         const previewPoint: Point = [originPoint[0] + offset[0], originPoint[1] + offset[1]];
+        if (previewNodeMove(resolved.graph, resolved.node.id, atOrigin ? undefined : previewPoint)) {
+            return;
+        }
         relatedEdges.forEach((edge) => {
             if (!PlaitElement.hasMounted(edge)) {
                 return;

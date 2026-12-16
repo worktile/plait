@@ -14,11 +14,12 @@ import {
     toViewBoxPoint,
     WithHandPluginOptions
 } from '@plait/core';
+import { getGraphIndex } from './utils/graph-index';
 import { ForceAtlasFlavour } from './force-atlas.flavour';
 import { ForceAtlasNodeFlavour } from './node.flavour';
 import { ForceAtlasEdgeFlavour } from './edge.flavour';
 import { ForceAtlasElement } from '../interfaces';
-import { getNodeRectangle, getNodes, isHitNode } from './utils/node';
+import { getNodeRectangle, isHitNode } from './utils/node';
 import { withNodeIcon } from './with-node-icon';
 import { withForceAtlasMoving } from './with-force-atlas-moving';
 
@@ -38,7 +39,7 @@ export const withForceAtlas = (board: PlaitBoard) => {
 
     board.getRectangle = (element: PlaitElement) => {
         if (ForceAtlasElement.isForceAtlas(element)) {
-            const nodes = getNodes(element as ForceAtlasElement).filter((node) => node.points?.length);
+            const nodes = getGraphIndex(element as ForceAtlasElement).nodes.filter((node) => node.points?.length);
             if (nodes.length === 0) {
                 return { width: 0, height: 0, x: 0, y: 0 };
             }
@@ -48,8 +49,9 @@ export const withForceAtlas = (board: PlaitBoard) => {
         } else if (ForceAtlasElement.isForceAtlasEdgeElement(element)) {
             try {
                 const parent = PlaitNode.parent(board, PlaitBoard.findPath(board, element)) as ForceAtlasElement;
-                const sourceNode = getNodes(parent, (node) => node.id === element.source)[0];
-                const targetNode = getNodes(parent, (node) => node.id === element.target)[0];
+                const { byId } = getGraphIndex(parent);
+                const sourceNode = byId.get(element.source);
+                const targetNode = byId.get(element.target);
                 const rects: RectangleClient[] = [];
                 if (sourceNode?.points?.length) {
                     rects.push(getNodeRectangle(sourceNode));

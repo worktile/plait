@@ -29,6 +29,12 @@ export const NODE_CLASS_NAME = 'force-atlas-node';
 
 export const NODE_DRAG_THRESHOLD = 4;
 
+export const LARGE_GRAPH_NODE_COUNT = 100;
+
+export const LARGE_GRAPH_EDGE_COUNT = 160;
+
+export const FORCE_ATLAS_DETAIL_ZOOM = 0.65;
+
 export const LAYOUT_IDEAL_EDGE_LENGTH_SMALL = 185;
 
 export const LAYOUT_IDEAL_EDGE_LENGTH_LARGE = 155;
