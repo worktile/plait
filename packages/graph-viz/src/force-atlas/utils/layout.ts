@@ -7,18 +7,19 @@ import {
     DEFAULT_INCREMENTAL_FADE_DURATION,
     DEFAULT_NODE_SIZE,
     INCREMENTAL_NODE_RADIUS,
+    LARGE_GRAPH_NODE_COUNT,
     LAYOUT_IDEAL_EDGE_LENGTH_LARGE,
     LAYOUT_IDEAL_EDGE_LENGTH_SMALL,
     LAYOUT_NODE_MIN_GAP_X,
     LAYOUT_NODE_MIN_GAP_Y
 } from '../constants';
+import { layoutLargeNeighborhood } from './large-layout';
 import { ViewportAnimationOptions, fitForceAtlasViewport, moveForceAtlasNodeToCenter, stopForceAtlasViewportAnimate } from './viewport';
 
 const OVERLAP_RELAX_ITERATIONS = 80;
 const INCREMENTAL_RELAX_ITERATIONS = 40;
 const INCREMENTAL_MAX_RADIUS = 300;
 const SMALL_GRAPH_NODE_COUNT = 15;
-const LARGE_GRAPH_NODE_COUNT = 100;
 const GOLDEN_ANGLE = 2.399963229728653;
 const EPSILON = 1e-3;
 const NEAREST_SAMPLE_LIMIT = 200;
@@ -88,11 +89,12 @@ export function relayoutForceAtlas(board: PlaitBoard, options: RelayoutForceAtla
     const children = graph.children || [];
     const nodes: ForceAtlasNodeElement[] = [];
     const edges: ForceAtlasEdgeElement[] = [];
-    const nodeIndexMap = new Map<string, number>();
+    const nextChildren = children.slice();
     children.forEach((child, index) => {
         if (ForceAtlasElement.isForceAtlasNodeElement(child)) {
-            nodes.push({ ...child, points: undefined });
-            nodeIndexMap.set(child.id, index);
+            const node = { ...child, points: undefined };
+            nodes.push(node);
+            nextChildren[index] = node;
         } else if (ForceAtlasElement.isForceAtlasEdgeElement(child)) {
             edges.push(child);
         }
@@ -102,19 +104,12 @@ export function relayoutForceAtlas(board: PlaitBoard, options: RelayoutForceAtla
     }
 
     stopForceAtlasViewportAnimate(board);
-    runFullForceAtlasLayout(nodes, edges);
-
-    const pointById = new Map<string, Point>();
-    nodes.forEach((node) => {
-        const childIndex = nodeIndexMap.get(node.id);
-        if (typeof childIndex === 'number' && node.points?.length) {
-            pointById.set(node.id, node.points[0]);
-            Transforms.setNode(board, { points: [node.points[0]] }, [graphIndex, childIndex]);
-        }
-    });
-
     const activeId = getSelectedElements(board)[0]?.id;
-    const targetPoint = activeId ? pointById.get(activeId) : undefined;
+    layoutForceAtlasNodes(nodes, edges, { optimizeLargeGraph: graph.optimizeLargeGraph, centerId: activeId });
+
+    // Commit all positions in one operation to avoid copying the children array once per node.
+    Transforms.setNode(board, { children: nextChildren }, [graphIndex]);
+    const targetPoint = nodes.find((node) => node.id === activeId)?.points?.[0];
     const shouldAnimate = options.animate ?? true;
     const duration = options.duration;
     const viewportMode = options.viewport ?? 'center';
@@ -143,7 +138,11 @@ export function relayoutForceAtlas(board: PlaitBoard, options: RelayoutForceAtla
     });
 }
 
-export function layoutForceAtlasNodes(nodes: ForceAtlasNodeElement[], edges: ForceAtlasEdgeElement[]): void {
+export function layoutForceAtlasNodes(
+    nodes: ForceAtlasNodeElement[],
+    edges: ForceAtlasEdgeElement[],
+    options: { optimizeLargeGraph?: boolean; centerId?: string } = {}
+): void {
     nodes.forEach((node) => {
         if (typeof node.size === 'undefined') {
             node.size = DEFAULT_NODE_SIZE;
@@ -158,6 +157,11 @@ export function layoutForceAtlasNodes(nodes: ForceAtlasNodeElement[], edges: For
     const newNodes = nodes.filter((node) => !Array.isArray(node.points) || node.points.length === 0);
 
     if (newNodes.length === 0) {
+        return;
+    }
+
+    if (options.optimizeLargeGraph && nodes.length > LARGE_GRAPH_NODE_COUNT) {
+        layoutLargeNeighborhood(nodes, options.centerId);
         return;
     }
 

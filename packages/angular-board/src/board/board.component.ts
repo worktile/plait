@@ -625,6 +625,7 @@ export class PlaitBoardComponent implements BoardComponentInterface, OnInit, OnC
         this.destroy$.next();
         this.destroy$.complete();
         this.resizeObserver && this.resizeObserver?.disconnect();
+        this.listRender?.destroy();
         BOARD_TO_ROUGH_SVG.delete(this.board);
         BOARD_TO_COMPONENT.delete(this.board);
         BOARD_TO_ROUGH_SVG.delete(this.board);

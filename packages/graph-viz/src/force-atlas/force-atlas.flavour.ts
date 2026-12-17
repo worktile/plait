@@ -1,6 +1,7 @@
 import { CommonElementFlavour } from '@plait/common';
 import {
     BeforeContextChange,
+    ListRender,
     OnContextChanged,
     PlaitBoard,
     PlaitElement,
@@ -11,25 +12,22 @@ import {
     updateViewBox,
     updateViewportOffset
 } from '@plait/core';
-import { ForceAtlasEdgeElement, ForceAtlasElement, ForceAtlasNodeElement } from '../interfaces';
+import { ForceAtlasElement } from '../interfaces';
+import { ViewportRender } from './viewport-render';
+import { getGraphIndex } from './utils/graph-index';
 import { SECOND_DEPTH_NODE_ALPHA } from './constants';
 import { EdgeGeneratorData } from './types';
 import { clearForceAtlasEnteringElements, layoutForceAtlasNodes, markForceAtlasEnteringElements } from './utils/layout';
-import { getEdgeGenerator, getEdgeGeneratorData, getEdges } from './utils/edge';
-import { getNodeGenerator, getNodes, isFirstDepthNode } from './utils/node';
+import { getEdgeGenerator, getEdgeGeneratorData } from './utils/edge';
+import { getNodeGenerator, isFirstDepthNode } from './utils/node';
 
 export class ForceAtlasFlavour
     extends CommonElementFlavour<ForceAtlasElement, PlaitBoard>
     implements BeforeContextChange<ForceAtlasElement, PlaitBoard>, OnContextChanged<ForceAtlasElement, PlaitBoard>
 {
-    constructor() {
-        super();
-    }
-
     initializeGraph(element: ForceAtlasElement = this.element, isInitial = false) {
-        const nodes = getNodes(element);
-        const edges = getEdges(element);
-        layoutForceAtlasNodes(nodes, edges);
+        const { nodes, edges } = getGraphIndex(element);
+        layoutForceAtlasNodes(nodes, edges, { optimizeLargeGraph: element.optimizeLargeGraph });
 
         if (isInitial) {
             const activeNode = nodes.find((node) => node.isActive);
@@ -54,11 +52,22 @@ export class ForceAtlasFlavour
         this.initializeGraph(this.element, true);
     }
 
+    override initializeListRender() {
+        if (!getGraphIndex(this.element).virtual) {
+            super.initializeListRender();
+            return;
+        }
+        this.listRender = new ViewportRender(this.board);
+        if (this.board.isExpanded(this.element)) {
+            this.listRender.initialize(this.element.children, { board: this.board, parent: this.element, parentG: this.getContainerG() });
+        }
+    }
+
     beforeContextChange(value: PlaitPluginElementContext<ForceAtlasElement, PlaitBoard>) {
         if (this.initialized && value.element !== this.element) {
-            const previousNodesById = new Map<string, ForceAtlasNodeElement>();
-            getNodes(this.element).forEach((node) => previousNodesById.set(node.id, node));
-            getNodes(value.element).forEach((node) => {
+            const previousNodesById = getGraphIndex(this.element).byId;
+            const { nodes, virtual } = getGraphIndex(value.element);
+            nodes.forEach((node) => {
                 const existing = previousNodesById.get(node.id);
                 if (!existing) {
                     return;
@@ -70,9 +79,17 @@ export class ForceAtlasFlavour
                     node.size = existing.size;
                 }
             });
-            const previousIds = new Set((this.element.children || []).map((child) => child.id));
-            const enteringIds = (value.element.children || []).filter((child) => !previousIds.has(child.id)).map((child) => child.id);
-            markForceAtlasEnteringElements(this.board, enteringIds);
+            const wasVirtual = this.listRender instanceof ViewportRender;
+            if (virtual !== wasVirtual) {
+                const selection = getSelectedElements(this.board);
+                this.listRender?.destroy();
+                cacheSelectedElements(this.board, selection);
+                this.listRender = virtual ? new ViewportRender(this.board) : new ListRender(this.board);
+            } else if (!virtual) {
+                const previousIds = new Set(this.element.children.map((child) => child.id));
+                const enteringIds = value.element.children.filter((child) => !previousIds.has(child.id)).map((child) => child.id);
+                markForceAtlasEnteringElements(this.board, enteringIds);
+            }
             this.initializeGraph(value.element, false);
         }
     }
@@ -82,6 +99,11 @@ export class ForceAtlasFlavour
         previous: PlaitPluginElementContext<ForceAtlasElement, PlaitBoard>
     ) {
         if (value.element !== previous.element) {
+            if (this.listRender instanceof ViewportRender) {
+                updateViewBox(this.board);
+                updateViewportOffset(this.board);
+                return;
+            }
             const diff = this.diffTopology(previous.element, value.element);
             if (diff.hasTopologyChange || diff.movedNodeIds.size > 0) {
                 if (diff.hasTopologyChange) {
@@ -96,10 +118,8 @@ export class ForceAtlasFlavour
     }
 
     private diffTopology(previous: ForceAtlasElement, current: ForceAtlasElement) {
-        const prevNodes = new Map<string, ForceAtlasNodeElement>();
-        getNodes(previous).forEach((node) => prevNodes.set(node.id, node));
-        const currNodes = new Map<string, ForceAtlasNodeElement>();
-        getNodes(current).forEach((node) => currNodes.set(node.id, node));
+        const { byId: prevNodes, edges: previousEdges } = getGraphIndex(previous);
+        const { byId: currNodes, edges: currentEdges } = getGraphIndex(current);
 
         let hasTopologyChange = prevNodes.size !== currNodes.size;
         const movedNodeIds = new Set<string>();
@@ -122,10 +142,8 @@ export class ForceAtlasFlavour
             }
         });
 
-        const prevEdges = new Map<string, ForceAtlasEdgeElement>();
-        getEdges(previous).forEach((edge) => prevEdges.set(edge.id, edge));
-        const currEdges = new Map<string, ForceAtlasEdgeElement>();
-        getEdges(current).forEach((edge) => currEdges.set(edge.id, edge));
+        const prevEdges = new Map(previousEdges.map((edge) => [edge.id, edge]));
+        const currEdges = new Map(currentEdges.map((edge) => [edge.id, edge]));
 
         const addedEdgeIds = new Set<string>();
         currEdges.forEach((edge, id) => {
@@ -177,7 +195,7 @@ export class ForceAtlasFlavour
         parent: ForceAtlasElement,
         diff: { affectedNodeIds: Set<string>; movedNodeIds: Set<string>; addedEdgeIds: Set<string> }
     ) {
-        getEdges(parent).forEach((edge) => {
+        getGraphIndex(parent).edges.forEach((edge) => {
             if (diff.addedEdgeIds.has(edge.id) || !PlaitElement.hasMounted(edge)) {
                 return;
             }
@@ -202,7 +220,7 @@ export class ForceAtlasFlavour
     private refreshNodesAppearance(parent: ForceAtlasElement) {
         const selectElements = getSelectedElements(this.board);
         const activeNodeId = selectElements[0]?.id;
-        getNodes(parent).forEach((node) => {
+        getGraphIndex(parent).nodes.forEach((node) => {
             if (!PlaitElement.hasMounted(node)) {
                 return;
             }

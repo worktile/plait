@@ -13,6 +13,8 @@ export interface ForceAtlasEdgeElement extends PlaitElement {
 }
 
 export interface ForceAtlasElement extends PlaitElement {
+    /** Use viewport rendering and a stable radial layout for large neighborhoods. */
+    optimizeLargeGraph?: boolean;
     children: (ForceAtlasNodeElement | ForceAtlasEdgeElement)[];
 }
 

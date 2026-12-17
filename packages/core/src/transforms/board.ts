@@ -1,3 +1,4 @@
+import { MIN_ZOOM } from '../constants/zoom';
 import { ThemeColorMode } from '../interfaces/theme';
 import { PlaitBoard } from '../interfaces/board';
 import { Point } from '../interfaces/point';
@@ -28,7 +29,9 @@ function updateViewport(board: PlaitBoard, origination: Point, zoom?: number) {
 }
 
 function updateZoom(board: PlaitBoard, newZoom: number, center?: Point) {
-    newZoom = clampZoomLevel(newZoom);
+    // A fitted viewport may already be below the manual zoom minimum.
+    const zoom = board.viewport.zoom;
+    newZoom = clampZoomLevel(newZoom, Math.min(zoom, MIN_ZOOM));
 
     const nativeElement = PlaitBoard.getBoardContainer(board);
     const nativeElementRect = nativeElement.getBoundingClientRect();
@@ -39,7 +42,6 @@ function updateZoom(board: PlaitBoard, newZoom: number, center?: Point) {
         focusPoint = [center[0] - nativeElementRect.x, center[1] - nativeElementRect.y];
     }
 
-    const zoom = board.viewport.zoom;
     const origination = getViewportOrigination(board);
     const centerX = origination![0] + focusPoint[0] / zoom;
     const centerY = origination![1] + focusPoint[1] / zoom;
