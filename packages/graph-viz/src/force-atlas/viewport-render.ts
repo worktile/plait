@@ -127,8 +127,13 @@ export class ViewportRender extends ListRender {
     override initialize(children: PlaitElement[], context: PlaitChildrenContext) {
         this.initialized = true;
         PlaitBoard.getElementLowerHost(this.host).append(this.layer);
-        PlaitBoard.getViewportContainer(this.host).addEventListener('scroll', this.schedule, { passive: true });
-        this.unsubscribe = onForceAtlasViewportZoomChange(this.host, this.schedule);
+        const viewport = PlaitBoard.getViewportContainer(this.host);
+        viewport.addEventListener('scroll', this.schedule, { passive: true });
+        const unsubscribeZoom = onForceAtlasViewportZoomChange(this.host, this.schedule);
+        this.unsubscribe = () => {
+            viewport.removeEventListener('scroll', this.schedule);
+            unsubscribeZoom();
+        };
         this.resize.observe(PlaitBoard.getBoardContainer(this.host));
         this.setGraph(context.parent as ForceAtlasElement);
     }
@@ -172,7 +177,8 @@ export class ViewportRender extends ListRender {
         const bottom = top + height / zoom + padding;
         const visible = new Set<string>();
         for (const node of nodes) {
-            const [x, y] = node.points![0];
+            if (!node.points?.length) continue;
+            const [x, y] = node.points[0];
             if (
                 node.id === selectedId ||
                 node.id === this.moving?.id ||
@@ -185,8 +191,9 @@ export class ViewportRender extends ListRender {
     }
 
     private render(graphChanged = false) {
-        const { nodes, edges } = getGraphIndex(this.graph);
-        const selectedId = getSelectedElements(this.host)[0]?.id;
+        const { nodes, edges, byId } = getGraphIndex(this.graph);
+        const [selected] = getSelectedElements(this.host);
+        const selectedId = selected && byId.has(selected.id) ? selected.id : undefined;
         const selectionChanged = selectedId !== this.selectedId;
         if (selectionChanged || graphChanged) {
             this.selectedId = selectedId;
@@ -280,7 +287,8 @@ export class ViewportRender extends ListRender {
         this.frame = undefined;
         this.resize.disconnect();
         this.unsubscribe?.();
-        PlaitBoard.getViewportContainer(this.host).removeEventListener('scroll', this.schedule);
+        this.unsubscribe = undefined;
+        this.moving = undefined;
         renderers.delete(this.graph);
         this.layer.remove();
         for (const view of this.mounted.values()) view.destroy();

@@ -3,6 +3,7 @@ import {
     PlaitBoard,
     PlaitElement,
     cacheSelectedElements,
+    clearBoardElementHost,
     getSelectedElements,
     setupTestingBoard,
     withHandPointer,
@@ -10,6 +11,7 @@ import {
     withSelection
 } from '@plait/core';
 import { ForceAtlasElement, ForceAtlasNodeElement } from '../interfaces';
+import { SECOND_DEPTH_NODE_ALPHA } from './constants';
 import { withForceAtlas } from './with-force-atlas';
 import { ForceAtlasNodeIconBoard } from './with-node-icon';
 import { getHitForceAtlasNode } from './utils/node';
@@ -65,6 +67,43 @@ describe('force-atlas viewport', () => {
         } finally {
             destroy();
         }
+    });
+
+    it('only dims nodes when the selection belongs to the current graph', async () => {
+        const { graph, board, parentG, update, destroy } = setup(151);
+        const opacity = () => parentG.querySelector('[plait-data-id="n1"] .force-atlas-node')?.getAttribute('opacity');
+        try {
+            const outside = { id: 'outside' };
+            cacheSelectedElements(board, [outside]);
+            update();
+            await frame();
+            expect(opacity()).toBe('1');
+            expect(getSelectedElements(board)).toEqual([outside]);
+
+            cacheSelectedElements(board, [graph.children[150]]);
+            update();
+            await frame();
+            expect(opacity()).toBe(String(SECOND_DEPTH_NODE_ALPHA));
+
+            board.children = [star(150)];
+            update();
+            expect(opacity()).toBe('1');
+        } finally {
+            destroy();
+        }
+    });
+
+    it('detaches the scroll listener and releases views after the board host is cleared', () => {
+        const { graph, board, icons, destroy } = setup(151);
+        const viewport = PlaitBoard.getViewportContainer(board);
+        const remove = spyOn(viewport, 'removeEventListener').and.callThrough();
+        const layer = PlaitBoard.getElementLowerHost(board);
+        clearBoardElementHost(board);
+        destroy();
+        expect(remove).toHaveBeenCalledWith('scroll', jasmine.any(Function));
+        expect(layer.querySelector('path')).toBeNull();
+        expect(icons()).toBe(0);
+        expect(previewNodeMove(graph, 'n0')).toBeFalse();
     });
 
     it('restores one link layer and live viewport updates after repeated collapse and expand', async () => {

@@ -5,6 +5,7 @@ import { LAYOUT_NODE_MIN_GAP_X, LAYOUT_NODE_MIN_GAP_Y } from '../constants';
 // Large neighborhoods often have a single hub. A sunflower layout gives each leaf
 // a stable slot without running a synchronous force simulation on the UI thread.
 export function layoutLargeNeighborhood(nodes: ForceAtlasNodeElement[], centerId?: string) {
+    if (!nodes.length) return;
     const anchor = nodes.find((node) => node.id === centerId) ?? nodes.find((node) => node.isActive) ?? nodes[0];
     if (!anchor.points?.length) {
         anchor.points = [[0, 0]];
