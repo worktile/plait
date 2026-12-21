@@ -33,18 +33,10 @@ export function getLineAction(
     const targetId = arrow?.target.boundId;
     const sourceAction = sourceId ? shapeActions.get(sourceId) : undefined;
     const targetAction = targetId ? shapeActions.get(targetId) : undefined;
-    if (movingSwimlane) {
-        // Only the endpoints determine whether manual bends travel with the swimlane.
-        if (groupAction === 'keep' || !line.points.length) {
-            return 'keep';
-        }
-        const start = sourceId ? sourceAction : getPointAction(line.points[0]);
-        const end = targetId ? targetAction : getPointAction(line.points[line.points.length - 1]);
-        return start === 'move' && end === 'move' ? 'move' : 'keep';
-    }
     if (sourceAction === 'remove' || targetAction === 'remove') {
         return 'remove';
     }
+    // Free ends follow the group, but a stationary binding must stay attached.
     if (groupAction) {
         if (groupAction === 'remove') {
             return 'remove';
@@ -53,6 +45,15 @@ export function getLineAction(
             return 'move';
         }
         return 'keep';
+    }
+    if (movingSwimlane) {
+        // For ungrouped lines, only the endpoints determine whether manual bends travel with the swimlane.
+        if (!line.points.length) {
+            return 'keep';
+        }
+        const start = sourceId ? sourceAction : getPointAction(line.points[0]);
+        const end = targetId ? targetAction : getPointAction(line.points[line.points.length - 1]);
+        return start === 'move' && end === 'move' ? 'move' : 'keep';
     }
     // 单端移动时由连线组件重算绑定端点，两端同移时才平移手动折点。
     if (sourceId && targetId) {

@@ -20,11 +20,12 @@ import {
     withRelatedFragment,
     withSelection
 } from '@plait/core';
-import { ArrowLineMarkerType, ArrowLineShape, BasicShapes, PlaitSwimlane, SwimlaneDrawSymbols } from '../interfaces';
+import { ArrowLineMarkerType, ArrowLineShape, BasicShapes, PlaitSwimlane, SwimlaneDrawSymbols, VectorLineShape } from '../interfaces';
 import { createArrowLineElement, getArrowLinePoints } from '../utils/arrow-line';
 import { createGeometryElement } from '../utils/geometry';
 import { createDefaultSwimlane } from '../utils/swimlane';
 import { getCellsWithPoints, resizeTable } from '../utils/table';
+import { createVectorLineElement } from '../utils/vector-line';
 import { withDraw } from './with-draw';
 
 describe('swimlane interactions', () => {
@@ -84,9 +85,9 @@ describe('swimlane interactions', () => {
         fixture?.destroy();
     });
 
-    const drag = (from: Point, to: Point, altKey = false) => {
+    const drag = (from: Point, to: Point, modifiers: Pick<PointerEventInit, 'altKey' | 'shiftKey'> = {}) => {
         const { board } = fixture;
-        const options = { isPrimary: true, altKey };
+        const options = { isPrimary: true, ...modifiers };
         board.pointerDown(createPointerEvent('pointerdown', ...from, undefined, undefined, options));
         board.pointerMove(createPointerEvent('pointermove', ...to, undefined, undefined, options));
         tick(16);
@@ -135,6 +136,24 @@ describe('swimlane interactions', () => {
         expect(getSelectedElements(board)).toEqual([board.children[0]]);
     }));
 
+    it('undoes an arrow-key nudge of the swimlane, shapes and connector in a single step', fakeAsync(() => {
+        const a = shape(200, 100),
+            b = shape(300, 200);
+        const connector = line([200, 110], [300, 190], a.id, b.id);
+        const children = [sw, a, b, connector];
+        const board = setup(children);
+        nudge();
+        expect(board.children[0].points![0]).toEqual([1, 0]);
+        expect(board.children[1].points).toEqual(shape(201, 100).points);
+        expect(board.children[3].points).toEqual([
+            [201, 110],
+            [301, 190]
+        ]);
+        expect(board.history.undos.length).toBe(1);
+        board.undo();
+        expect(board.children).toEqual(children);
+    }));
+
     it('moves a marquee-selected shape once even if it also belongs to the swimlane body', fakeAsync(() => {
         const a = shape(250, 150);
         const board = setup([sw, a, shape(400, 150)], []);
@@ -164,6 +183,43 @@ describe('swimlane interactions', () => {
         expect(board.children[3].points).toEqual(shape(401, 120).points);
         expect(board.children[4].points).toEqual(shape(651, 120).points);
         expect(board.children.slice(5)).toEqual([other, ownGroup, sibling]);
+    }));
+
+    it('moves grouped free ends outside the body but preserves a stationary external binding', fakeAsync(() => {
+        const group = { id: 'group', type: 'group' };
+        const groupId = group.id;
+        const member = { ...shape(200, 100), groupId };
+        const outside = shape(750, 150);
+        const vector = {
+            ...createVectorLineElement(VectorLineShape.straight, [
+                [300, 80],
+                [650, 80]
+            ]),
+            groupId
+        };
+        const free = { ...line([250, 130], [630, 130]), groupId };
+        const half = { ...line([200, 110], [640, 200], member.id), groupId };
+        const cross = { ...line([200, 110], [750, 140], member.id, outside.id), groupId };
+        const board = setup([sw, group, member, vector, free, half, cross, outside]);
+        nudge(true);
+        expect(board.children[2].points).toEqual(shape(210, 100).points);
+        expect(board.children[3].points).toEqual([
+            [310, 80],
+            [660, 80]
+        ]);
+        expect(board.children[4].points).toEqual([
+            [260, 130],
+            [640, 130]
+        ]);
+        expect(board.children[5].points).toEqual([
+            [210, 110],
+            [650, 200]
+        ]);
+        expect(board.children.slice(6)).toEqual([cross, outside]);
+        expect(getArrowLinePoints(board, cross)).toEqual([
+            [210, 110],
+            [750, 140]
+        ]);
     }));
 
     it('hit tests and collects contents in the local coordinates of a rotated swimlane', fakeAsync(() => {
@@ -267,7 +323,7 @@ describe('swimlane interactions', () => {
     it('duplicates only the swimlane on Alt-drag', fakeAsync(() => {
         const inner = shape(200, 100);
         const board = setup([sw, inner]);
-        drag([20, 120], [70, 170], true);
+        drag([20, 120], [70, 170], { altKey: true });
         expect(board.children.map((el) => el.type)).toEqual(['swimlane', 'geometry', 'swimlane']);
         expect(board.children[1]).toEqual(inner);
     }));
@@ -333,6 +389,18 @@ describe('swimlane interactions', () => {
         expect(board.children[0].points![1][0]).toBeCloseTo((600 * 20) / 42);
         expect(board.children[1].points![0][0]).toBeCloseTo((190 * 20) / 42);
         expect(board.children[1].points![0][1]).toBe(45);
+    }));
+
+    it('constrains both axes of a multi-selection to the header minimum on Shift-resize', fakeAsync(() => {
+        const inner = shape(200, 100);
+        const board = setup([sw, inner], [sw, inner]);
+        drag([600, 300], [60, 240], { shiftKey: true });
+        const scale = 20 / 42;
+        expect(board.children[0].columns[0].width).toBeCloseTo(20);
+        expect(board.children[0].points![1][0]).toBeCloseTo(600 * scale);
+        expect(board.children[0].points![1][1]).toBeCloseTo(300 * scale);
+        expect(board.children[1].points![0][0]).toBeCloseTo(190 * scale);
+        expect(board.children[1].points![0][1]).toBeCloseTo(90 * scale);
     }));
 
     it('resizes a rotated group along its local axes', fakeAsync(() => {
