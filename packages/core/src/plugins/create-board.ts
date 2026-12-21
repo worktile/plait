@@ -108,6 +108,7 @@ export function createBoard(children: PlaitElement[], options?: PlaitBoardOption
         },
         getDeletedFragment: (data: PlaitElement[]) => data,
         getRelatedFragment: (data: PlaitElement[], originData?: PlaitElement[]) => data,
+        getRelatedMovingElements: () => [],
         normalizeElement: (context: PlaitPluginElementContext) => {},
         drawElement: (context: PlaitPluginElementContext) => {
             throw new Error(`can not resolve plugin element component type: ${context.element.type}`);

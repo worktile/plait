@@ -12,6 +12,7 @@ import { SwimlaneHandle, SwimlaneHandleGenerator } from '../generators/swimlane-
 import { PlaitDrawElement, PlaitSwimlane } from '../interfaces';
 import { buildSwimlaneTable, getSelectedSwimlaneIndex, getSwimlaneCount } from '../utils/swimlane';
 import { isSingleSelectSwimlane, getSelectedSwimlane } from '../utils/selected';
+import { getSwimlaneMovingElements } from '../utils/swimlane-content';
 import { clearSelectedCells } from '../utils/table-selected';
 import { addSwimlaneColumn, addSwimlaneRow, removeSwimlaneColumn, removeSwimlaneRow } from '../transforms/swimlane';
 import { TableComponent } from '../table.component';
@@ -28,6 +29,7 @@ export const withSwimlane = (board: PlaitTableBoard) => {
         pointerLeave,
         pointerCancel,
         globalPointerUp,
+        getRelatedMovingElements,
         getDeletedFragment,
         deleteFragment,
         onChange
@@ -46,6 +48,8 @@ export const withSwimlane = (board: PlaitTableBoard) => {
         }
         return buildTable(element);
     };
+
+    board.getRelatedMovingElements = (elements) => [...getRelatedMovingElements(elements), ...getSwimlaneMovingElements(board, elements)];
 
     const getEditableSwimlane = () => {
         if (

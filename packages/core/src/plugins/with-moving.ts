@@ -23,6 +23,7 @@ import {
     depthFirstRecursion,
     getAngleByElement,
     setAngleForG,
+    uniqueById,
     NODE_TO_INDEX
 } from '../utils';
 import { getSnapMovingRef } from '../utils/snap/snap-moving';
@@ -39,6 +40,7 @@ export function withMoving(board: PlaitBoard) {
     let isPreventDefault = false;
     let startPoint: Point | null;
     let activeElements: PlaitElement[] = [];
+    let movingElements: PlaitElement[] = [];
     let snapG: SVGGElement | null = null;
     let activeElementsRectangle: RectangleClient | null = null;
     let selectedTargetElements: PlaitElement[] | null = null;
@@ -67,7 +69,7 @@ export function withMoving(board: PlaitBoard) {
         if (!PlaitBoard.isReadonly(board)) {
             if (pendingNodesG && startPoint && activeElements.length && !PlaitBoard.hasBeenTextEditing(board)) {
                 event.preventDefault();
-                const currentElements = updatePoints(board, activeElements, offsetX, offsetY);
+                const currentElements = updatePoints(board, movingElements, offsetX, offsetY);
                 PlaitBoard.getBoardContainer(board).classList.add('element-moving');
                 cacheMovingElements(board, currentElements as PlaitElement[]);
             }
@@ -83,7 +85,7 @@ export function withMoving(board: PlaitBoard) {
         }
         const point = toViewBoxPoint(board, toHostPoint(board, event.x, event.y));
         hitTargetElement = getHitElementByPoint(board, point, (el) => board.isMovable(el));
-        selectedTargetElements = getSelectedTargetElements(board);
+        selectedTargetElements = getSelectedDragElements(board);
         isHitSelectedTarget = hitTargetElement && selectedTargetElements.includes(hitTargetElement);
         if (hitTargetElement && (isHitSelectedTarget || isHitSelectedRectangle(board, point))) {
             startPoint = point;
@@ -107,6 +109,10 @@ export function withMoving(board: PlaitBoard) {
                 activeElements = selectedTargetElements;
                 activeElementsRectangle = targetRectangle;
             }
+        }
+        // Only expand the translation after hit testing. Alt-drag still copies the original fragment.
+        if (startPoint) {
+            movingElements = getMovingTargets(board, activeElements);
         }
         pointerDown(event);
     };
@@ -147,7 +153,7 @@ export function withMoving(board: PlaitBoard) {
                         y: activeElementsRectangle.y + offsetY
                     };
                     const activeRectangle = getRectangleByAngle(newRectangle, getSelectionAngle(activeElements));
-                    const ref = getSnapMovingRef(board, activeRectangle, activeElements);
+                    const ref = getSnapMovingRef(board, activeRectangle, movingElements);
                     offsetX += ref.deltaX;
                     offsetY += ref.deltaY;
                     snapG = ref.snapG;
@@ -157,7 +163,7 @@ export function withMoving(board: PlaitBoard) {
                         pendingNodesG = drawPendingNodesG(board, activeElements, offsetX, offsetY);
                         pendingNodesG && PlaitBoard.getElementTopHost(board).append(pendingNodesG);
                     } else {
-                        const currentElements = updatePoints(board, activeElements, offsetX, offsetY);
+                        const currentElements = updatePoints(board, movingElements, offsetX, offsetY);
                         PlaitBoard.getBoardContainer(board).classList.add('element-moving');
                         cacheMovingElements(board, currentElements as PlaitElement[]);
                     }
@@ -206,6 +212,7 @@ export function withMoving(board: PlaitBoard) {
         offsetX = 0;
         offsetY = 0;
         activeElements = [];
+        movingElements = [];
         if (isMovingElements(board)) {
             removeMovingElements(board);
         }
@@ -258,7 +265,16 @@ export function withArrowMoving(board: PlaitBoard) {
     return board;
 }
 
+function getMovingTargets(board: PlaitBoard, elements: PlaitElement[]): PlaitElement[] {
+    const related = board.getRelatedMovingElements(elements);
+    return uniqueById([...elements, ...related]);
+}
+
 export function getSelectedTargetElements(board: PlaitBoard) {
+    return getMovingTargets(board, getSelectedDragElements(board));
+}
+
+function getSelectedDragElements(board: PlaitBoard) {
     const selectedElements = getSelectedElements(board);
     const movableElements = board.children.filter((item) => board.isMovable(item));
     const targetElements = selectedElements.filter((element) => {

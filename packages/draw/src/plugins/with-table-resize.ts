@@ -8,10 +8,17 @@ import {
     ResizeRef,
     ResizeState,
     withResize,
-    WithResizeOptions,
-    normalizeShapePoints
+    WithResizeOptions
 } from '@plait/common';
-import { getCellsWithPoints, getCurrentRowOrColumnSize, ResizeEdge, updateColumns, updateRows } from '../utils/table';
+import {
+    getCellsWithPoints,
+    getCurrentRowOrColumnSize,
+    MIN_CELL_SIZE,
+    ResizeEdge,
+    resizeTable,
+    updateColumns,
+    updateRows
+} from '../utils/table';
 import { getHitRectangleResizeHandleRef } from '../utils/position/geometry';
 import { getResizeOriginPointAndHandlePoint } from './with-draw-resize';
 import { getSnapResizingRef, getSnapResizingRefOptions } from '../utils/snap-resizing';
@@ -24,8 +31,6 @@ import { isSingleSelectTable } from '../utils';
 interface TableResizeOptions extends ResizeOptions {
     cell: PlaitTableCellWithPoints;
 }
-
-const MIN_CELL_SIZE = 20;
 
 export function withTableResize(board: PlaitTableBoard) {
     let snapG: SVGGElement | null;
@@ -135,21 +140,7 @@ export function withTableResize(board: PlaitTableBoard) {
                 const resizeSnapRef = getSnapResizingRef(board, [resizeRef.element], resizeSnapRefOptions);
                 snapG = resizeSnapRef.snapG;
                 PlaitBoard.getElementTopHost(board).append(snapG);
-                const points = resizeSnapRef.activePoints as [Point, Point];
-                const originPoints = resizeRef.element.points;
-                const originRect = RectangleClient.getRectangleByPoints(originPoints);
-                const targetRect = RectangleClient.getRectangleByPoints(points);
-                const offsetWidth = targetRect.width - originRect.width;
-                const offsetHeight = targetRect.height - originRect.height;
-                let columns = [...resizeRef.element.columns];
-                let rows = [...resizeRef.element.rows];
-                if (offsetWidth !== 0) {
-                    columns = scaleRowsOrColumns(columns, offsetWidth, originRect.width, false);
-                }
-                if (offsetHeight !== 0) {
-                    rows = scaleRowsOrColumns(rows, offsetHeight, originRect.height, true);
-                }
-                Transforms.setNode(board, { points: normalizeShapePoints(points), columns, rows }, path);
+                Transforms.setNode(board, resizeTable(resizeRef.element, resizeSnapRef.activePoints), path);
             }
         },
         afterResize: (resizeRef: ResizeRef<PlaitBaseTable, ResizeHandle, TableResizeOptions>) => {
@@ -165,19 +156,6 @@ export function withTableResize(board: PlaitTableBoard) {
 
 function isRowResizeHandle(handleIndex: number) {
     return [Number(ResizeHandle.n), Number(ResizeHandle.s)].includes(handleIndex);
-}
-
-function scaleRowsOrColumns(data: { id: string; width?: number; height?: number }[], offset: number, originSize: number, isRow: boolean) {
-    const dimension = isRow ? 'height' : 'width';
-    return data.map((item) => {
-        if (item[dimension]) {
-            return {
-                ...item,
-                [dimension]: item[dimension]! + offset * (item[dimension]! / originSize)
-            };
-        }
-        return item;
-    });
 }
 
 function getResizeEdge(handleIndex: number): ResizeEdge | undefined {

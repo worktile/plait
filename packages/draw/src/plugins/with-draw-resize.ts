@@ -3,14 +3,12 @@ import {
     ResizeState,
     WithResizeOptions,
     drawHandle,
-    getFirstTextManage,
     getIndexByResizeHandle,
     getResizeHandlePointByIndex,
     getSymmetricHandleIndex,
     isCornerHandle,
     withResize,
-    resetPointsAfterResize,
-    normalizeShapePoints
+    resetPointsAfterResize
 } from '@plait/common';
 import {
     PlaitBoard,
@@ -30,14 +28,13 @@ import {
     drawRectangle,
     ACTIVE_STROKE_WIDTH,
     SELECTION_BORDER_COLOR,
-    Path,
     toActiveRectangleFromViewBoxRectangle
 } from '@plait/core';
 import { PlaitDrawElement } from '../interfaces';
 import { DrawTransforms } from '../transforms';
 import { getHitRectangleResizeHandleRef } from '../utils/position/geometry';
 import { getSnapResizingRefOptions, getSnapResizingRef } from '../utils/snap-resizing';
-import { isGeometryIncludeText, isSingleSelectLine, isSingleSelectSwimlane } from '../utils';
+import { isSingleSelectLine, isSingleSelectSwimlane, resizeTable } from '../utils';
 
 const debugKey = 'debug:plait:resize-for-rotation';
 const debugGenerator = createDebugGenerator(debugKey);
@@ -187,7 +184,9 @@ export function withDrawResize(board: PlaitBoard) {
                     }
                 }
 
-                if (PlaitDrawElement.isGeometry(target)) {
+                if (PlaitDrawElement.isElementByTable(target)) {
+                    Transforms.setNode(board, resizeTable(target, points), path);
+                } else if (PlaitDrawElement.isGeometry(target)) {
                     DrawTransforms.resizeGeometry(board, points as [Point, Point], path);
                 } else if (
                     PlaitDrawElement.isLine(target) ||
@@ -307,7 +306,7 @@ export const getResizeZoom = (
             }
         }
     }
-    return { xZoom, yZoom };
+    return { xZoom: Number.isFinite(xZoom) ? xZoom : 0, yZoom: Number.isFinite(yZoom) ? yZoom : 0 };
 };
 
 export const movePointByZoomAndOriginPoint = (p: Point, resizeOriginPoint: Point, xZoom: number, yZoom: number) => {

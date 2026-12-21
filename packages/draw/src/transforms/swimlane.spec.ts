@@ -1,5 +1,15 @@
 import { withGroup } from '@plait/common';
-import { Point, RectangleClient, TestingBoardFixture, setupTestingBoard, withHistory, deleteFragment } from '@plait/core';
+import {
+    ELEMENT_TO_REF,
+    NODE_TO_G,
+    Point,
+    RectangleClient,
+    TestingBoardFixture,
+    createG,
+    setupTestingBoard,
+    withHistory,
+    deleteFragment
+} from '@plait/core';
 import { withDraw } from '../plugins/with-draw';
 import { ArrowLineMarkerType, ArrowLineShape, BasicShapes, PlaitSwimlane, SwimlaneDrawSymbols } from '../interfaces';
 import { createGeometryElement } from '../utils/geometry';
@@ -21,9 +31,10 @@ describe('swimlane transforms', () => {
     });
 
     const expectCellsInRowMajorOrder = (swimlane: PlaitSwimlane) => {
-        const expectedPositions = swimlane.rows.flatMap((row) =>
-            swimlane.columns.map((column) => ({ rowId: row.id, columnId: column.id }))
-        );
+        const expectedPositions: { rowId: string; columnId: string }[] = [];
+        for (const row of swimlane.rows) {
+            expectedPositions.push(...swimlane.columns.map((column) => ({ rowId: row.id, columnId: column.id })));
+        }
         expect(swimlane.cells.map(({ rowId, columnId }) => ({ rowId, columnId }))).toEqual(expectedPositions);
     };
 
@@ -289,8 +300,10 @@ describe('swimlane transforms', () => {
         expect(board.children.map((e) => e.id)).toEqual([b.id]);
     });
 
-    it('preserves the swimlane group when deleting one lane with withDraw and withGroup enabled', () => {
+    it('preserves the swimlane group when deleting one lane with withDraw and withGroup enabled', async () => {
         const group = { type: 'group', id: 'outer-group' };
+        NODE_TO_G.set(group, createG());
+        ELEMENT_TO_REF.set(group, { getGenerator: () => ({ processDrawing: () => {} }) });
         const sw = {
             ...createDefaultSwimlane(SwimlaneDrawSymbols.swimlaneHorizontal, [
                 [0, 0],
@@ -299,10 +312,13 @@ describe('swimlane transforms', () => {
             groupId: group.id
         };
         const sibling = { ...shape(700, 100), groupId: group.id };
-        fixture = setupTestingBoard([withDraw, withGroup], [group, sw, sibling], { selectedElements: [sw] });
+        fixture = setupTestingBoard([withDraw, withGroup], [group, sw, sibling], { selectedElements: [sw], withRoughSVG: true });
         const board = fixture.board;
         setSelectedCells(sw, getSwimlaneCells(sw, sw.cells[2]));
         deleteFragment(board);
+        await Promise.resolve();
+        NODE_TO_G.delete(group);
+        ELEMENT_TO_REF.delete(group);
         expect((board.children[1] as PlaitSwimlane).rows.length).toBe(2);
         expect(board.children[0].id).toBe(group.id);
         expect(board.children[1].groupId).toBe(group.id);

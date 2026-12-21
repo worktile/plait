@@ -68,6 +68,8 @@ export interface PlaitBoard {
     deleteFragment: (data: PlaitElement[]) => void;
     getDeletedFragment: (data: PlaitElement[]) => PlaitElement[];
     getRelatedFragment: (data: PlaitElement[], originData?: PlaitElement[]) => PlaitElement[];
+    /** Additional elements to translate without extending the selection or clipboard fragment. */
+    getRelatedMovingElements: (elements: PlaitElement[]) => PlaitElement[];
     dblClick: (event: MouseEvent) => void;
     normalizeElement: (context: PlaitPluginElementContext) => void;
     drawElement: (context: PlaitPluginElementContext) => ComponentType<ElementFlavour>;
