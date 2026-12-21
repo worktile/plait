@@ -22,7 +22,8 @@ import {
     setSelectedCells
 } from './utils';
 import { getEngine } from './engines';
-import { TableSymbols } from './interfaces';
+import { SwimlaneHandleGenerator } from './generators/swimlane-handle.generator';
+import { PlaitBaseTable, PlaitDrawElement, TableSymbols } from './interfaces';
 import { getCellTextHeight, getHorizontalTextRectangle } from './engines/table/table';
 import { ShapeDefaultSpace } from './constants';
 import { ArrowLineAutoCompleteGenerator } from './generators/arrow-line-auto-complete.generator';
@@ -35,6 +36,8 @@ export class TableComponent<T extends PlaitTable> extends CommonElementFlavour<T
     textGenerator!: TextGenerator<T>;
 
     lineAutoCompleteGenerator!: ArrowLineAutoCompleteGenerator<PlaitTable>;
+
+    private swimlaneHandles?: SwimlaneHandleGenerator;
 
     constructor() {
         super();
@@ -67,13 +70,15 @@ export class TableComponent<T extends PlaitTable> extends CommonElementFlavour<T
         this.initializeTextManage();
         this.lineAutoCompleteGenerator = new ArrowLineAutoCompleteGenerator(this.board);
         this.getRef().addGenerator(ArrowLineAutoCompleteGenerator.key, this.lineAutoCompleteGenerator);
+        if (PlaitDrawElement.isSwimlane(this.element)) {
+            this.swimlaneHandles = new SwimlaneHandleGenerator(this.board);
+            this.getRef().addGenerator(SwimlaneHandleGenerator.key, this.swimlaneHandles);
+        }
         this.getRef().updateActiveSection = () => {
             this.activeGenerator.processDrawing(this.element, PlaitBoard.getActiveHost(this.board), {
                 selected: this.selected
             });
-            this.lineAutoCompleteGenerator.processDrawing(this.element, PlaitBoard.getActiveHost(this.board), {
-                selected: this.selected
-            });
+            this.drawHandles();
         };
     }
 
@@ -87,9 +92,16 @@ export class TableComponent<T extends PlaitTable> extends CommonElementFlavour<T
         this.tableGenerator.processDrawing(this.element, this.getElementG());
         this.textGenerator.draw(this.getElementG());
         this.rotateVerticalText();
-        this.lineAutoCompleteGenerator.processDrawing(this.element, PlaitBoard.getActiveHost(this.board), {
-            selected: this.selected
-        });
+        this.drawHandles();
+    }
+
+    private drawHandles() {
+        const host = PlaitBoard.getActiveHost(this.board);
+        const element: PlaitBaseTable = this.element;
+        this.lineAutoCompleteGenerator.processDrawing(this.element, host, { selected: this.selected });
+        if (PlaitDrawElement.isSwimlane(element)) {
+            this.swimlaneHandles?.processDrawing(element, host, { selected: this.selected });
+        }
     }
 
     rotateVerticalText() {
@@ -155,7 +167,10 @@ export class TableComponent<T extends PlaitTable> extends CommonElementFlavour<T
             const previousSelectedCells = getSelectedCells(previous.element);
             if (previousSelectedCells?.length) {
                 clearSelectedCells(previous.element);
-                setSelectedCells(value.element, previousSelectedCells);
+                const selected = value.element.cells.filter((cell) => previousSelectedCells.some((previous) => previous.id === cell.id));
+                if (selected.length) {
+                    setSelectedCells(value.element, selected);
+                }
             }
             this.tableGenerator.processDrawing(value.element, this.getElementG());
             this.activeGenerator.processDrawing(value.element, PlaitBoard.getActiveHost(this.board), { selected: this.selected });
@@ -175,9 +190,7 @@ export class TableComponent<T extends PlaitTable> extends CommonElementFlavour<T
                 clearSelectedCells(value.element);
             }
         }
-        this.lineAutoCompleteGenerator.processDrawing(this.element, PlaitBoard.getActiveHost(this.board), {
-            selected: this.selected
-        });
+        this.drawHandles();
     }
 
     destroy(): void {
@@ -186,5 +199,6 @@ export class TableComponent<T extends PlaitTable> extends CommonElementFlavour<T
         this.tableGenerator.destroy();
         this.textGenerator.destroy();
         this.lineAutoCompleteGenerator.destroy();
+        this.swimlaneHandles?.destroy();
     }
 }

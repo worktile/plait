@@ -10,6 +10,7 @@ import {
     addOrCreateClipboardContext,
     getSelectedElements
 } from '@plait/core';
+import { clearSelectedCells } from '../utils/table-selected';
 import { getSelectedDrawElements } from '../utils/selected';
 import { PlaitDrawElement, PlaitGeometry, PlaitArrowLine, PlaitShapeElement, PlaitSwimlane, PlaitVectorLine } from '../interfaces';
 import { buildClipboardData, insertClipboardData } from '../utils/clipboard';
@@ -65,6 +66,10 @@ export const withDrawFragment = (baseBoard: PlaitBoard) => {
         let boundLineElements: PlaitArrowLine[] = [];
         if (targetDrawElements.length) {
             if (operationType === WritableClipboardOperationType.cut) {
+                // 剪贴板复制的是整张泳道表，剪切时保持原有的整表删除语义。
+                if (targetDrawElements.length === 1 && PlaitDrawElement.isSwimlane(targetDrawElements[0])) {
+                    clearSelectedCells(targetDrawElements[0]);
+                }
                 const geometryElements = targetDrawElements.filter((value) => PlaitDrawElement.isGeometry(value)) as PlaitGeometry[];
                 const lineElements = targetDrawElements.filter((value) => PlaitDrawElement.isArrowLine(value)) as PlaitArrowLine[];
                 boundLineElements = getBoundedArrowLineElements(board, geometryElements).filter((line) => !lineElements.includes(line));

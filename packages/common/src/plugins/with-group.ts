@@ -124,8 +124,9 @@ export function withGroup(board: PlaitBoard) {
     };
 
     board.deleteFragment = (elements: PlaitElement[]) => {
-        if (removeGroups?.length) {
-            updateSiblingElementGroupId(board, removeGroups);
+        const groupsToRemove = removeGroups?.filter((group) => elements.includes(group));
+        if (groupsToRemove?.length) {
+            updateSiblingElementGroupId(board, groupsToRemove);
         }
         deleteFragment(elements);
         removeGroups = null;

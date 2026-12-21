@@ -1046,6 +1046,7 @@ export const mockSwimlaneData: PlaitDrawElement[] = [
         ],
         type: 'swimlane',
         shape: 'swimlaneVertical',
+        header: true,
         rows: [
             {
                 id: 'row-1',
@@ -1127,6 +1128,7 @@ export const mockSwimlaneData: PlaitDrawElement[] = [
         ],
         type: 'swimlane',
         shape: 'swimlaneHorizontal',
+        header: true,
         rows: [
             {
                 id: 'row-1'

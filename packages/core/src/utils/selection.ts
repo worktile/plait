@@ -61,7 +61,11 @@ export function getTemporaryRef(board: PlaitBoard) {
 }
 
 export function deleteTemporaryElements(board: PlaitBoard) {
-    BOARD_TO_TEMPORARY_ELEMENTS.delete(board);
+    const ref = BOARD_TO_TEMPORARY_ELEMENTS.get(board);
+    if (ref) {
+        clearTimeout(ref.timeoutId);
+        BOARD_TO_TEMPORARY_ELEMENTS.delete(board);
+    }
 }
 
 export function drawSelectionRectangleG(board: PlaitBoard) {

@@ -8,6 +8,7 @@ import {
     PlaitPluginElementContext
 } from '../interfaces';
 import { NODE_TO_INDEX, NODE_TO_PARENT } from '../utils/weak-maps';
+import { getElementMap } from '../utils/element';
 import { isSelectedElement, replaceSelectedElement } from '../utils/selected-element';
 import { ElementFlavour } from './element/element-flavour';
 import { DefaultIterableDiffer } from '../differs/default_iterable_differ';
@@ -50,6 +51,9 @@ export class ListRender {
         const { board, parent } = childrenContext;
         const diffResult = this.differ.diff(children);
         if (diffResult) {
+            // 连线可能先于绑定图形绘制，先同步本批次中已更新的元素。
+            const elementMap = getElementMap(board);
+            diffResult.forEachIdentityChange(({ item }) => elementMap.set(item.id, item));
             const newContexts: PlaitPluginElementContext[] = [];
             const newInstances: ElementFlavour[] = [];
             // for moving scene: the current index for first element before moving

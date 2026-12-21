@@ -1,7 +1,8 @@
 import { idCreator, PlaitBoard, Point, RectangleClient } from '@plait/core';
 import { DefaultSwimlanePropertyMap, getSwimlanePointers, getSwimlaneShapes, SWIMLANE_HEADER_SIZE } from '../constants';
 import { PlaitDrawElement, PlaitSwimlane, PlaitTableCell, SwimlaneDrawSymbols, SwimlaneSymbols } from '../interfaces';
-import { createCell } from './table';
+import { createCell, getCellsWithPoints } from './table';
+import { getSelectedCells } from './table-selected';
 
 export function buildSwimlaneTable(element: PlaitSwimlane) {
     const swimlaneElement = { ...element };
@@ -143,3 +144,32 @@ export const adjustSwimlaneShape = (shape: SwimlaneDrawSymbols): SwimlaneSymbols
 export const isSwimlanePointers = (board: PlaitBoard, pointer: string = PlaitBoard.getPointer(board)) => {
     return getSwimlanePointers().includes(pointer);
 };
+
+export function getSwimlaneBodies(board: PlaitBoard, swimlane: PlaitSwimlane) {
+    const horizontal = PlaitDrawElement.isHorizontalSwimlane(swimlane);
+    const lastColumn = swimlane.columns[swimlane.columns.length - 1];
+    const lastRow = swimlane.rows[swimlane.rows.length - 1];
+    const axis = horizontal ? 1 : 0;
+    return getCellsWithPoints(board, swimlane)
+        .filter((cell) => (horizontal ? cell.columnId === lastColumn.id : cell.rowId === lastRow.id))
+        .sort((a, b) => a.points[0][axis] - b.points[0][axis]);
+}
+
+export function getSwimlaneCells(swimlane: PlaitSwimlane, title: PlaitTableCell) {
+    if (swimlane.header && swimlane.cells[0].id === title.id) {
+        return [title];
+    }
+    const horizontal = PlaitDrawElement.isHorizontalSwimlane(swimlane);
+    const key = horizontal ? 'rowId' : 'columnId';
+    return swimlane.cells.filter((cell, i) => !(i === 0 && swimlane.header) && cell[key] === title[key]);
+}
+
+export function getSelectedSwimlaneIndex(swimlane: PlaitSwimlane) {
+    const cells = getSelectedCells(swimlane);
+    if (cells?.length !== 2) {
+        return -1;
+    }
+    return PlaitDrawElement.isHorizontalSwimlane(swimlane)
+        ? swimlane.rows.findIndex((row) => row.id === cells[0].rowId)
+        : swimlane.columns.findIndex((column) => column.id === cells[0].columnId);
+}
