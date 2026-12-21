@@ -5,12 +5,65 @@ import {
     PlaitGroupElement,
     Point,
     RectangleClient,
-    getElementsInGroup,
-    getGroupByElement,
-    getRectangleByGroup
+    depthFirstRecursion,
+    getRectangleByElements
 } from '@plait/core';
 import { PlaitDrawElement, PlaitSwimlane, PlaitArrowLine, PlaitVectorLine } from '../interfaces';
 import { getSwimlaneBodies } from './swimlane';
+
+export type SwimlaneContentAction = 'move' | 'remove' | 'keep';
+
+interface HalfOpenBounds {
+    minX: number;
+    minY: number;
+    maxX: number;
+    maxY: number;
+}
+
+export function getLineAction(
+    line: PlaitArrowLine | PlaitVectorLine,
+    groupAction: SwimlaneContentAction | undefined,
+    shapeActions: ReadonlyMap<string, SwimlaneContentAction>,
+    getPointAction: (point: Point) => SwimlaneContentAction
+): SwimlaneContentAction {
+    const arrow = PlaitDrawElement.isArrowLine(line) ? line : undefined;
+    const sourceId = arrow?.source.boundId;
+    const targetId = arrow?.target.boundId;
+    const sourceAction = sourceId ? shapeActions.get(sourceId) : undefined;
+    const targetAction = targetId ? shapeActions.get(targetId) : undefined;
+    if (sourceAction === 'remove' || targetAction === 'remove') {
+        return 'remove';
+    }
+    if (groupAction) {
+        if (groupAction === 'remove') {
+            return 'remove';
+        }
+        if (groupAction === 'move' && (!sourceId || sourceAction === 'move') && (!targetId || targetAction === 'move')) {
+            return 'move';
+        }
+        return 'keep';
+    }
+    // 单端移动时由连线组件重算绑定端点，两端同移时才平移手动折点。
+    if (sourceId && targetId) {
+        return sourceAction === 'move' && targetAction === 'move' ? 'move' : 'keep';
+    }
+    const pointActions = line.points.map((point, i) => {
+        if (i === 0 && sourceId) {
+            return sourceAction ?? 'keep';
+        }
+        if (i === line.points.length - 1 && targetId) {
+            return targetAction ?? 'keep';
+        }
+        return getPointAction(point);
+    });
+    if (pointActions.length && pointActions.every((action) => action === 'remove')) {
+        return 'remove';
+    }
+    if (pointActions.length && pointActions.every((action) => action === 'move')) {
+        return 'move';
+    }
+    return 'keep';
+}
 
 export function getSwimlaneContentChanges(board: PlaitBoard, swimlane: PlaitSwimlane, index: number, removeCount: number) {
     const horizontal = PlaitDrawElement.isHorizontalSwimlane(swimlane);
@@ -19,98 +72,96 @@ export function getSwimlaneContentChanges(board: PlaitBoard, swimlane: PlaitSwim
         return { moved: [], removed: [], groupUpdates: [] as { element: PlaitElement; groupId: string | undefined }[] };
     }
     const bodies = getSwimlaneBodies(board, swimlane);
-    const getLane = ([x, y]: Point) => {
-        const body = bodies.find(({ points: [[x0, y0], [x1, y1]] }) => x0 <= x && x < x1 && y0 <= y && y < y1);
-        return body && (horizontal ? body.rowId : body.columnId);
+    const deletedRegion = getRegionBounds(bodies.slice(index, index + removeCount));
+    const shiftedRegion = getRegionBounds(bodies.slice(index + removeCount));
+    const getPointAction = (point: Point): SwimlaneContentAction => {
+        if (isPointInBounds(point, deletedRegion)) {
+            return 'remove';
+        }
+        if (isPointInBounds(point, shiftedRegion)) {
+            return 'move';
+        }
+        return 'keep';
     };
-    const deletedLanes = new Set(lanes.slice(index, index + removeCount).map((lane) => lane.id));
-    const shiftedLanes = new Set(lanes.slice(index + removeCount).map((lane) => lane.id));
-    const moved = new Set<PlaitElement>();
-    const removed = new Set<PlaitElement>();
-    const shapeLanes = new Map<string, string>();
-    const lines: (PlaitArrowLine | PlaitVectorLine)[] = [];
 
-    function collect(element: PlaitElement, lane: string | undefined) {
-        if (!lane) {
-            return;
-        }
-        if (deletedLanes.has(lane)) {
-            removed.add(element);
-        }
-        if (shiftedLanes.has(lane)) {
-            moved.add(element);
-        }
-        if (PlaitDrawElement.isShapeElement(element)) {
-            shapeLanes.set(element.id, lane);
-        }
-    }
+    const groupById = new Map<string, PlaitGroup>();
+    const membersByGroupId = new Map<string, PlaitElement[]>();
+    const lines: (PlaitArrowLine | PlaitVectorLine)[] = [];
+    const topLevelElements: PlaitElement[] = [];
 
     for (const element of board.children) {
+        if (PlaitGroupElement.isGroup(element)) {
+            groupById.set(element.id, element);
+        }
         if (PlaitDrawElement.isArrowLine(element) || PlaitDrawElement.isVectorLine(element)) {
             lines.push(element);
         }
-        if (element.groupId || PlaitDrawElement.isSwimlane(element)) {
-            continue;
+        if (element.groupId) {
+            let members = membersByGroupId.get(element.groupId);
+            if (!members) {
+                members = [];
+                membersByGroupId.set(element.groupId, members);
+            }
+            members.push(element);
+        } else if (!PlaitDrawElement.isSwimlane(element)) {
+            topLevelElements.push(element);
         }
+    }
+
+    const moved = new Set<PlaitElement>();
+    const removed = new Set<PlaitElement>();
+    const shapeActions = new Map<string, SwimlaneContentAction>();
+    const lineGroupActions = new Map<string, SwimlaneContentAction>();
+    const applyAction = (element: PlaitElement, action: SwimlaneContentAction) => {
+        if (action === 'remove') {
+            removed.add(element);
+        } else if (action === 'move') {
+            moved.add(element);
+        }
+    };
+
+    for (const element of topLevelElements) {
         if (PlaitGroupElement.isGroup(element)) {
-            const members = getElementsInGroup(board, element, true, true);
-            if (members.some(PlaitDrawElement.isSwimlane)) {
+            const { all, leaves } = collectGroupDescendants(element, membersByGroupId);
+            if (!leaves.length || all.some(PlaitDrawElement.isSwimlane)) {
                 continue;
             }
-            const lane = getLane(RectangleClient.getCenterPoint(getRectangleByGroup(board, element, true)));
-            collect(element, lane);
-            members.forEach((member) => collect(member, lane));
+            const drawables: PlaitElement[] = [];
+            leaves.forEach((leaf) => {
+                depthFirstRecursion(
+                    leaf,
+                    (node) => drawables.push(node),
+                    () => true
+                );
+            });
+            const action = getPointAction(RectangleClient.getCenterPoint(getRectangleByElements(board, drawables, false)));
+            applyAction(element, action);
+            for (const member of all) {
+                if (PlaitDrawElement.isArrowLine(member) || PlaitDrawElement.isVectorLine(member)) {
+                    lineGroupActions.set(member.id, action);
+                } else {
+                    applyAction(member, action);
+                    if (PlaitDrawElement.isShapeElement(member)) {
+                        shapeActions.set(member.id, action);
+                    }
+                }
+            }
         } else if (PlaitDrawElement.isShapeElement(element)) {
             const rect = board.getRectangle(element);
             if (rect) {
-                collect(element, getLane(RectangleClient.getCenterPoint(rect)));
+                const action = getPointAction(RectangleClient.getCenterPoint(rect));
+                applyAction(element, action);
+                shapeActions.set(element.id, action);
             }
         }
     }
 
     for (const line of lines) {
-        const arrow = PlaitDrawElement.isArrowLine(line) ? line : undefined;
-        const sourceId = arrow?.source.boundId;
-        const targetId = arrow?.target.boundId;
-        const sourceLane = sourceId ? shapeLanes.get(sourceId) : undefined;
-        const targetLane = targetId ? shapeLanes.get(targetId) : undefined;
-        if ((sourceLane && deletedLanes.has(sourceLane)) || (targetLane && deletedLanes.has(targetLane))) {
-            moved.delete(line);
-            removed.add(line);
-            continue;
-        }
-        if (line.groupId) {
-            if (
-                moved.has(line) &&
-                ((sourceId && !(sourceLane && shiftedLanes.has(sourceLane))) || (targetId && !(targetLane && shiftedLanes.has(targetLane))))
-            ) {
-                moved.delete(line);
-            }
-            continue;
-        }
-        // 单端移动时由连线组件重算绑定端点，两端同移时才平移手动折点。
-        if (sourceId && targetId) {
-            if (sourceLane && targetLane && shiftedLanes.has(sourceLane) && shiftedLanes.has(targetLane)) {
-                moved.add(line);
-            }
-        } else {
-            const pointLanes = line.points.map((point, i) => {
-                if (i === 0 && sourceId) {
-                    return sourceLane;
-                }
-                if (i === line.points.length - 1 && targetId) {
-                    return targetLane;
-                }
-                return getLane(point);
-            });
-            if (pointLanes.every((lane) => lane && deletedLanes.has(lane))) {
-                removed.add(line);
-            } else if (pointLanes.every((lane) => lane && shiftedLanes.has(lane))) {
-                moved.add(line);
-            }
-        }
+        const groupAction = line.groupId ? lineGroupActions.get(line.id) ?? 'keep' : undefined;
+        applyAction(line, getLineAction(line, groupAction, shapeActions, getPointAction));
     }
-    const groupUpdates = pruneIncompleteGroups(board, removed, moved);
+
+    const groupUpdates = pruneIncompleteGroups(groupById, membersByGroupId, removed, moved);
     const removedElements = [...removed];
     return {
         moved: [...moved],
@@ -119,46 +170,107 @@ export function getSwimlaneContentChanges(board: PlaitBoard, swimlane: PlaitSwim
     };
 }
 
-function pruneIncompleteGroups(board: PlaitBoard, removed: Set<PlaitElement>, moved: Set<PlaitElement>) {
-    const reparented = new Set<PlaitElement>();
-    const promoted = new Set<PlaitGroup>();
-    const queue: PlaitGroup[] = [];
-    const queued = new Set<PlaitGroup>();
-    const enqueueParent = (element: PlaitElement) => {
-        const parent = element.groupId ? (getGroupByElement(board, element) as PlaitGroup | null) : null;
-        if (parent && !removed.has(parent) && !queued.has(parent)) {
-            queued.add(parent);
-            queue.push(parent);
+function getRegionBounds(bodies: { points: [Point, Point] }[]): HalfOpenBounds | undefined {
+    if (!bodies.length) {
+        return undefined;
+    }
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const {
+        points: [[x0, y0], [x1, y1]]
+    } of bodies) {
+        if (x0 < minX) minX = x0;
+        if (y0 < minY) minY = y0;
+        if (x1 > maxX) maxX = x1;
+        if (y1 > maxY) maxY = y1;
+    }
+    return { minX, minY, maxX, maxY };
+}
+
+function isPointInBounds([x, y]: Point, bounds: HalfOpenBounds | undefined) {
+    return !!bounds && bounds.minX <= x && x < bounds.maxX && bounds.minY <= y && y < bounds.maxY;
+}
+
+function collectGroupDescendants(group: PlaitGroup, membersByGroupId: ReadonlyMap<string, PlaitElement[]>) {
+    const all: PlaitElement[] = [];
+    const leaves: PlaitElement[] = [];
+    const visit = (current: PlaitGroup) => {
+        const children = membersByGroupId.get(current.id);
+        if (!children) {
+            return;
+        }
+        for (const child of children) {
+            all.push(child);
+            if (PlaitGroupElement.isGroup(child)) {
+                visit(child);
+            } else {
+                leaves.push(child);
+            }
         }
     };
-    removed.forEach(enqueueParent);
-    while (queue.length) {
-        const group = queue.shift()!;
-        if (removed.has(group)) {
-            continue;
+    visit(group);
+    return { all, leaves };
+}
+
+function pruneIncompleteGroups(
+    groupById: ReadonlyMap<string, PlaitGroup>,
+    membersByGroupId: ReadonlyMap<string, PlaitElement[]>,
+    removed: Set<PlaitElement>,
+    moved: Set<PlaitElement>
+) {
+    const affectedGroups = new Set<PlaitGroup>();
+    for (const element of removed) {
+        let parentId = element.groupId;
+        while (parentId) {
+            const parent = groupById.get(parentId);
+            if (!parent || removed.has(parent) || affectedGroups.has(parent)) {
+                break;
+            }
+            affectedGroups.add(parent);
+            parentId = parent.groupId;
         }
-        const remaining = getElementsInGroup(board, group, false, true).filter(
-            (item) => !removed.has(item) || promoted.has(item as PlaitGroup)
-        );
-        if (remaining.length <= 1) {
+    }
+
+    const updates: { element: PlaitElement; groupId: string | undefined }[] = [];
+    const resolveGroup = (group: PlaitGroup): PlaitElement | undefined => {
+        const survivors: PlaitElement[] = [];
+        for (const child of membersByGroupId.get(group.id) ?? []) {
+            if (removed.has(child)) {
+                continue;
+            }
+            if (PlaitGroupElement.isGroup(child) && affectedGroups.has(child)) {
+                const survivor = resolveGroup(child);
+                if (survivor) {
+                    survivors.push(survivor);
+                }
+            } else {
+                survivors.push(child);
+            }
+        }
+        if (survivors.length <= 1) {
             removed.add(group);
             moved.delete(group);
-            if (remaining.length === 1) {
-                promoted.add(group);
-                reparented.add(remaining[0]);
-            } else {
-                enqueueParent(group);
+            return survivors[0];
+        }
+        for (const survivor of survivors) {
+            if (survivor.groupId !== group.id) {
+                updates.push({ element: survivor, groupId: group.id });
+            }
+        }
+        return group;
+    };
+
+    for (const group of affectedGroups) {
+        const parent = group.groupId ? groupById.get(group.groupId) : undefined;
+        if (!parent || !affectedGroups.has(parent)) {
+            const survivor = resolveGroup(group);
+            if (survivor && survivor !== group) {
+                updates.push({ element: survivor, groupId: parent && !removed.has(parent) ? parent.id : undefined });
             }
         }
     }
-    const updates: { element: PlaitElement; groupId: string | undefined }[] = [];
-    reparented.forEach((element) => {
-        if (removed.has(element)) {
-            return;
-        }
-        const ancestors = getGroupByElement(board, element, true) as PlaitGroup[];
-        const nextGroup = ancestors.find((group) => !removed.has(group));
-        updates.push({ element, groupId: nextGroup?.id });
-    });
+
     return updates;
 }

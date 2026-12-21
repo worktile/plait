@@ -1,3 +1,4 @@
+import { withGroup } from '@plait/common';
 import { Point, RectangleClient, TestingBoardFixture, setupTestingBoard, withHistory, deleteFragment } from '@plait/core';
 import { withDraw } from '../plugins/with-draw';
 import { ArrowLineMarkerType, ArrowLineShape, BasicShapes, PlaitSwimlane, SwimlaneDrawSymbols } from '../interfaces';
@@ -6,6 +7,7 @@ import { createArrowLineElement, getArrowLinePoints } from '../utils/arrow-line'
 import { getCellsWithPoints } from '../utils/table';
 import { setSelectedCells } from '../utils/table-selected';
 import { createDefaultSwimlane, getSelectedSwimlaneIndex, getSwimlaneCells } from '../utils/swimlane';
+import { getLineAction, SwimlaneContentAction } from '../utils/swimlane-content';
 import { SwimlaneHandleGenerator } from '../generators/swimlane-handle.generator';
 import { getRotateHandleRectangle } from '../utils/position/geometry';
 import { setTableFill } from './table';
@@ -285,5 +287,71 @@ describe('swimlane transforms', () => {
         setSelectedCells(last, getSwimlaneCells(last, last.cells[1]));
         deleteFragment(board);
         expect(board.children.map((e) => e.id)).toEqual([b.id]);
+    });
+
+    it('preserves the swimlane group when deleting one lane with withDraw and withGroup enabled', () => {
+        const group = { type: 'group', id: 'outer-group' };
+        const sw = {
+            ...createDefaultSwimlane(SwimlaneDrawSymbols.swimlaneHorizontal, [
+                [0, 0],
+                [600, 600]
+            ]),
+            groupId: group.id
+        };
+        const sibling = { ...shape(700, 100), groupId: group.id };
+        fixture = setupTestingBoard([withDraw, withGroup], [group, sw, sibling], { selectedElements: [sw] });
+        const board = fixture.board;
+        setSelectedCells(sw, getSwimlaneCells(sw, sw.cells[2]));
+        deleteFragment(board);
+        expect((board.children[1] as PlaitSwimlane).rows.length).toBe(2);
+        expect(board.children[0].id).toBe(group.id);
+        expect(board.children[1].groupId).toBe(group.id);
+        expect(board.children[2].groupId).toBe(group.id);
+    });
+
+    it('dissolves parent group when an empty subgroup is removed after an earlier sibling line', () => {
+        const sw = createDefaultSwimlane(SwimlaneDrawSymbols.swimlaneHorizontal, [
+            [0, 0],
+            [600, 600]
+        ]);
+        const target = shape(200, 300);
+        const parent = { type: 'group', id: 'parent-group' };
+        const sub = { type: 'group', id: 'sub-group', groupId: parent.id };
+        const rect = { ...shape(200, 500), groupId: parent.id };
+        const lineA = { ...line([200, 315], [200, 485], target.id, rect.id), groupId: parent.id };
+        const lineB = { ...line([200, 315], [300, 500], target.id), groupId: sub.id };
+        const lineC = { ...line([200, 315], [350, 500], target.id), groupId: sub.id };
+        const children = [sw, target, parent, sub, rect, lineA, lineB, lineC];
+        fixture = setupTestingBoard([withHistory, withDraw], children);
+        const board = fixture.board;
+        removeSwimlaneRow(board, sw, 1);
+        expect(board.children.map((e) => e.id)).toEqual([sw.id, rect.id]);
+        expect(board.children[1].groupId).toBeUndefined();
+        board.undo();
+        expect(board.children).toEqual(children);
+    });
+
+    it('decides each line action purely from bindings, group action, and point regions', () => {
+        const shapeActions = new Map<string, SwimlaneContentAction>([
+            ['del', 'remove'],
+            ['mov1', 'move'],
+            ['mov2', 'move'],
+            ['keep', 'keep']
+        ]);
+        const getPointAction = ([, y]: Point): SwimlaneContentAction => {
+            if (y >= 200 && y < 400) return 'remove';
+            if (y >= 400 && y < 600) return 'move';
+            return 'keep';
+        };
+        expect(getLineAction(line([0, 0], [0, 0], 'del', 'mov1'), 'move', shapeActions, getPointAction)).toBe('remove');
+        expect(getLineAction(line([0, 0], [0, 0], 'mov1', 'mov2'), 'remove', shapeActions, getPointAction)).toBe('remove');
+        expect(getLineAction(line([0, 0], [0, 0], 'mov1', 'keep'), 'move', shapeActions, getPointAction)).toBe('keep');
+        expect(getLineAction(line([0, 0], [0, 0], 'mov1', 'mov2'), 'move', shapeActions, getPointAction)).toBe('move');
+        expect(getLineAction(line([0, 100], [0, 500]), 'move', shapeActions, getPointAction)).toBe('move');
+        expect(getLineAction(line([0, 0], [0, 0], 'mov1', 'mov2'), undefined, shapeActions, getPointAction)).toBe('move');
+        expect(getLineAction(line([0, 0], [0, 0], 'mov1', 'keep'), undefined, shapeActions, getPointAction)).toBe('keep');
+        expect(getLineAction(line([0, 250], [0, 350]), undefined, shapeActions, getPointAction)).toBe('remove');
+        expect(getLineAction(line([0, 450], [0, 550], 'mov1'), undefined, shapeActions, getPointAction)).toBe('move');
+        expect(getLineAction(line([0, 450], [0, 100], 'mov1'), undefined, shapeActions, getPointAction)).toBe('keep');
     });
 });

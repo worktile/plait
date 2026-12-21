@@ -28,6 +28,7 @@ export const withSwimlane = (board: PlaitTableBoard) => {
         pointerLeave,
         pointerCancel,
         globalPointerUp,
+        getDeletedFragment,
         deleteFragment,
         onChange
     } = board;
@@ -153,15 +154,29 @@ export const withSwimlane = (board: PlaitTableBoard) => {
         }
     };
 
+    const getDeletableLane = (elements?: PlaitElement[]) => {
+        const swimlane = isSingleSelectSwimlane(board) ? getSelectedSwimlane(board) : undefined;
+        if (!swimlane || (elements && !elements.includes(swimlane)) || getSwimlaneCount(swimlane) <= 1) {
+            return undefined;
+        }
+        const index = getSelectedSwimlaneIndex(swimlane);
+        return index >= 0 ? { swimlane, index } : undefined;
+    };
+
+    board.getDeletedFragment = (data: PlaitElement[]) => {
+        const target = getDeletableLane();
+        if (target) {
+            return [target.swimlane];
+        }
+        return getDeletedFragment(data);
+    };
+
     board.deleteFragment = (elements) => {
-        const swimlane = isSingleSelectSwimlane(board) && getSelectedSwimlane(board);
-        if (swimlane && elements.includes(swimlane) && getSwimlaneCount(swimlane) > 1) {
-            const index = getSelectedSwimlaneIndex(swimlane);
-            if (index >= 0) {
-                const remove = PlaitDrawElement.isHorizontalSwimlane(swimlane) ? removeSwimlaneRow : removeSwimlaneColumn;
-                remove(board, swimlane, index);
-                return;
-            }
+        const target = getDeletableLane(elements);
+        if (target) {
+            const remove = PlaitDrawElement.isHorizontalSwimlane(target.swimlane) ? removeSwimlaneRow : removeSwimlaneColumn;
+            remove(board, target.swimlane, target.index);
+            return;
         }
         deleteFragment(elements);
     };
