@@ -199,10 +199,7 @@ export const getSelectedTableCellsEditor = (board: PlaitBoard): BaseEditor[] | u
     if (isSingleSelectTable(board)) {
         const elements = getSelectedTableElements(board);
         const selectedCells = getSelectedCells(elements[0]);
-        const selectedCellsEditor = selectedCells?.map((cell) => {
-            const textManage = getTextManageByCell(board, cell);
-            return textManage?.editor;
-        });
+        const selectedCellsEditor = selectedCells?.filter((cell) => cell.text).map((cell) => getTextManageByCell(board, cell)?.editor);
         if (selectedCellsEditor?.length) {
             return selectedCellsEditor as BaseEditor[];
         }

@@ -1,139 +1,99 @@
-import { idCreator, Path, PlaitBoard, Point, RectangleClient, Transforms } from '@plait/core';
-import { PlaitDrawElement, PlaitSwimlane } from '../interfaces';
-import { PlaitTableCell } from '../interfaces/table';
-import { getCellWithPoints } from '../utils/table';
+import { Alignment } from '@plait/common';
+import { CoreTransforms, idCreator, PlaitBoard, PlaitHistoryBoard, Point, Transforms, updatePoints } from '@plait/core';
+import { PlaitDrawElement, PlaitSwimlane, PlaitTableCell } from '../interfaces';
+import { getCurrentRowOrColumnSize } from '../utils/table';
 import { normalizeTableCellsOrder } from '../utils/table-cell-order';
 import { getSwimlaneCount } from '../utils/swimlane';
-import { Alignment } from '@plait/common';
+import { getSwimlaneContentChanges } from '../utils/swimlane-content';
+import { clearSelectedCells } from '../utils/table-selected';
 
 export const updateSwimlaneCount = (board: PlaitBoard, swimlane: PlaitSwimlane, count: number) => {
-    if (count > 0 && PlaitDrawElement.isSwimlane(swimlane)) {
-        const currentCount = getSwimlaneCount(swimlane);
-        if (PlaitDrawElement.isHorizontalSwimlane(swimlane)) {
-            if (count > currentCount) {
-                addSwimlaneRow(board, swimlane, swimlane.rows.length, count - currentCount);
-            } else {
-                const deleteIndex = swimlane.rows.length - (currentCount - count);
-                removeSwimlaneRow(board, swimlane, deleteIndex, currentCount - count);
-            }
-        }
-        if (PlaitDrawElement.isVerticalSwimlane(swimlane)) {
-            if (count > currentCount) {
-                addSwimlaneColumn(board, swimlane, swimlane.columns.length, count - currentCount);
-            } else {
-                const deleteIndex = swimlane.columns.length - (currentCount - count);
-                removeSwimlaneColumn(board, swimlane, deleteIndex, currentCount - count);
-            }
-        }
+    const current = getSwimlaneCount(swimlane);
+    if (!current || !Number.isInteger(count) || count < 1 || count === current) {
+        return;
+    }
+    // 工具栏调整数量只改变泳道结构，保留画布上的图形。
+    const { table } = changeLanes(swimlane, Math.min(current, count), count - current);
+    clearSelectedCells(swimlane);
+    Transforms.setNode(board, table, PlaitBoard.findPath(board, swimlane));
+};
+
+export const addSwimlaneRow = (board: PlaitBoard, swimlane: PlaitSwimlane, index: number, count = 1) => {
+    if (PlaitDrawElement.isHorizontalSwimlane(swimlane) && count > 0) {
+        editLanes(board, swimlane, index, count);
     }
 };
 
-export const addSwimlaneRow = (board: PlaitBoard, swimlane: PlaitSwimlane, index: number, count: number = 1) => {
-    if (PlaitDrawElement.isHorizontalSwimlane(swimlane)) {
-        const newRows = [...swimlane.rows];
-        const addRows: { id: string }[] = [];
-        for (let i = 0; i < count; i++) {
-            addRows.push({ id: idCreator() });
-        }
-        newRows.splice(index, 0, ...addRows);
-        const newCells = [...swimlane.cells];
-        addRows.forEach((item) => {
-            newCells.push(...createNewSwimlaneCells(swimlane, item.id, 'column'));
+export const addSwimlaneColumn = (board: PlaitBoard, swimlane: PlaitSwimlane, index: number, count = 1) => {
+    if (PlaitDrawElement.isVerticalSwimlane(swimlane) && count > 0) {
+        editLanes(board, swimlane, index, count);
+    }
+};
+
+export const removeSwimlaneRow = (board: PlaitBoard, swimlane: PlaitSwimlane, index: number, count = 1) => {
+    if (PlaitDrawElement.isHorizontalSwimlane(swimlane) && count > 0) {
+        editLanes(board, swimlane, index, -count);
+    }
+};
+
+export const removeSwimlaneColumn = (board: PlaitBoard, swimlane: PlaitSwimlane, index: number, count = 1) => {
+    if (PlaitDrawElement.isVerticalSwimlane(swimlane) && count > 0) {
+        editLanes(board, swimlane, index, -count);
+    }
+};
+
+function editLanes(board: PlaitBoard, swimlane: PlaitSwimlane, index: number, delta: number) {
+    const count = getSwimlaneCount(swimlane);
+    if (!Number.isInteger(index) || !Number.isInteger(delta) || index < 0 || index > count || index - delta > count) {
+        return;
+    }
+    if (count + delta === 0) {
+        Transforms.removeNode(board, PlaitBoard.findPath(board, swimlane));
+        return;
+    }
+    const { table, dx, dy } = changeLanes(swimlane, index, delta);
+    const { moved, removed, groupUpdates } = getSwimlaneContentChanges(board, swimlane, index, Math.max(0, -delta));
+    clearSelectedCells(swimlane);
+    PlaitHistoryBoard.withNewBatch(board, () => {
+        Transforms.setNode(board, table, PlaitBoard.findPath(board, swimlane));
+        groupUpdates.forEach(({ element, groupId }) => {
+            Transforms.setNode(board, { groupId }, PlaitBoard.findPath(board, element));
         });
-        const lastCellPoints = getCellWithPoints(board, swimlane, swimlane.cells[swimlane.cells.length - 1].id).points;
-        const lastRowHeight = RectangleClient.getRectangleByPoints(lastCellPoints).height;
-        const newPoints: Point[] = [swimlane.points[0], [swimlane.points[1][0], swimlane.points[1][1] + lastRowHeight * count]];
-        updateSwimlane(board, swimlane, swimlane.columns, newRows, newCells, newPoints);
-    }
-};
+        updatePoints(board, moved, dx, dy);
+        CoreTransforms.removeElements(board, removed);
+    });
+}
 
-export const addSwimlaneColumn = (board: PlaitBoard, swimlane: PlaitSwimlane, index: number, count: number = 1) => {
-    if (PlaitDrawElement.isVerticalSwimlane(swimlane)) {
-        const newColumns = [...swimlane.columns];
-        const addColumns: { id: string }[] = [];
-        for (let i = 0; i < count; i++) {
-            addColumns.push({ id: idCreator() });
-        }
-        newColumns.splice(index, 0, ...addColumns);
-        const newCells = [...swimlane.cells];
-        addColumns.forEach((item) => {
-            newCells.push(...createNewSwimlaneCells(swimlane, item.id, 'row'));
-        });
-        const lastCellPoints = getCellWithPoints(board, swimlane, swimlane.cells[swimlane.cells.length - 1].id).points;
-        const lastColumnWidth = RectangleClient.getRectangleByPoints(lastCellPoints).width;
-        const newPoints: Point[] = [swimlane.points[0], [swimlane.points[1][0] + lastColumnWidth * count, swimlane.points[1][1]]];
-        updateSwimlane(board, swimlane, newColumns, swimlane.rows, newCells, newPoints);
+function changeLanes(swimlane: PlaitSwimlane, index: number, delta: number) {
+    const horizontal = PlaitDrawElement.isHorizontalSwimlane(swimlane);
+    const rows = [...swimlane.rows];
+    const columns = [...swimlane.columns];
+    const lanes = horizontal ? rows : columns;
+    const title = swimlane.header ? swimlane.cells[0] : undefined;
+    let cells = title ? swimlane.cells.slice(1) : [...swimlane.cells];
+    let offset = 0;
+    if (delta > 0) {
+        const refIndex = Math.min(index, lanes.length - 1);
+        offset = getCurrentRowOrColumnSize(swimlane, refIndex, horizontal) * delta;
+        // 继承相邻行列的固定或自动尺寸，避免其他自动行列重新分配空间。
+        const added = Array.from({ length: delta }, () => ({ ...lanes[refIndex], id: idCreator() }));
+        lanes.splice(index, 0, ...added);
+        added.forEach((lane) => cells.push(...createNewSwimlaneCells(swimlane, lane.id, horizontal ? 'column' : 'row')));
+    } else {
+        const removed = lanes.splice(index, -delta);
+        const ids = new Set(removed.map((lane) => lane.id));
+        cells = cells.filter((cell) => !ids.has(horizontal ? cell.rowId : cell.columnId));
+        removed.forEach((_, i) => (offset -= getCurrentRowOrColumnSize(swimlane, index + i, horizontal)));
     }
-};
-
-export const removeSwimlaneRow = (board: PlaitBoard, swimlane: PlaitSwimlane, index: number, count: number = 1) => {
-    if (PlaitDrawElement.isHorizontalSwimlane(swimlane)) {
-        if (count > swimlane.rows.length) {
-            return;
-        }
-        const newRows = [...swimlane.rows];
-        newRows.splice(index, count);
-        if (newRows.length === 0) {
-            const path = PlaitBoard.findPath(board, swimlane);
-            Transforms.removeNode(board, path);
-        } else {
-            let newCells = [...swimlane.cells];
-            const removeRows = [];
-            for (let i = index; i < count + index; i++) {
-                const removeRow = swimlane.rows[i];
-                removeRows.push(removeRow);
-                newCells = newCells.filter((item) => item.rowId !== removeRow.id);
-            }
-            let removeRowHeight = 0;
-            removeRows.forEach((row) => {
-                if (!row.height) {
-                    const rowCell = swimlane.cells.find((item) => item.rowId === row.id)!;
-                    const cellPoints = getCellWithPoints(board, swimlane, rowCell.id).points;
-                    removeRowHeight += RectangleClient.getRectangleByPoints(cellPoints).height;
-                } else {
-                    removeRowHeight += row.height;
-                }
-            });
-
-            const newPoints: Point[] = [swimlane.points[0], [swimlane.points[1][0], swimlane.points[1][1] - removeRowHeight]];
-            updateSwimlane(board, swimlane, swimlane.columns, newRows, newCells, newPoints);
-        }
+    if (title) {
+        cells.unshift({ ...title, rowId: rows[0].id, columnId: columns[0].id });
     }
-};
-
-export const removeSwimlaneColumn = (board: PlaitBoard, swimlane: PlaitSwimlane, index: number, count: number = 1) => {
-    if (PlaitDrawElement.isVerticalSwimlane(swimlane)) {
-        if (count > swimlane.columns.length) {
-            return;
-        }
-        const newColumns = [...swimlane.columns];
-        newColumns.splice(index, count);
-        if (newColumns.length === 0) {
-            const path = PlaitBoard.findPath(board, swimlane);
-            Transforms.removeNode(board, path);
-        } else {
-            let newCells = [...swimlane.cells];
-            const removeColumns = [];
-            for (let i = index; i < count + index; i++) {
-                const removeColumn = swimlane.columns[i];
-                removeColumns.push(removeColumn);
-                newCells = newCells.filter((item) => item.columnId !== removeColumn.id);
-            }
-            let removeColumnWidth = 0;
-            removeColumns.forEach((column) => {
-                if (!column.width) {
-                    const rowCell = swimlane.cells.find((item) => item.columnId === column.id)!;
-                    const cellPoints = getCellWithPoints(board, swimlane, rowCell.id).points;
-                    removeColumnWidth += RectangleClient.getRectangleByPoints(cellPoints).width;
-                } else {
-                    removeColumnWidth += column.width;
-                }
-            });
-            const newPoints: Point[] = [swimlane.points[0], [swimlane.points[1][0] - removeColumnWidth, swimlane.points[1][1]]];
-            updateSwimlane(board, swimlane, newColumns, swimlane.rows, newCells, newPoints);
-        }
-    }
-};
+    const dx = horizontal ? 0 : offset;
+    const dy = horizontal ? offset : 0;
+    const [start, end] = swimlane.points;
+    const points: Point[] = [start, [end[0] + dx, end[1] + dy]];
+    return { table: { rows, columns, cells: normalizeTableCellsOrder({ rows, columns, cells }), points }, dx, dy };
+}
 
 const createNewSwimlaneCells = (swimlane: PlaitSwimlane, newId: string, type: 'row' | 'column'): PlaitTableCell[] => {
     const cells: PlaitTableCell[] = swimlane[`${type}s`].map((item) => ({
@@ -153,25 +113,4 @@ const createNewSwimlaneCells = (swimlane: PlaitSwimlane, newId: string, type: 'r
         }
     };
     return cells;
-};
-
-const updateSwimlane = (
-    board: PlaitBoard,
-    swimlane: PlaitSwimlane,
-    newColumns: { id: string; width?: number }[],
-    newRows: { id: string; height?: number }[],
-    newCells: PlaitTableCell[],
-    newPoints: Point[]
-) => {
-    const path = PlaitBoard.findPath(board, swimlane);
-    Transforms.setNode(
-        board,
-        {
-            columns: newColumns,
-            rows: newRows,
-            cells: normalizeTableCellsOrder({ rows: newRows, columns: newColumns, cells: newCells }),
-            points: newPoints
-        },
-        path
-    );
 };

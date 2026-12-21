@@ -1,3 +1,36 @@
+import { PlaitBoard, PlaitElement } from '../interfaces';
+import { setupTestingBoard } from '../testing';
+import { getElementById } from '../utils/element';
+import { ElementFlavour } from './element/element-flavour';
+import { ListRender } from './list-render';
+
+describe('ListRender', () => {
+    it('resolves the updated target when a connected line renders before it', () => {
+        const line = { id: 'line', targetId: 'target' };
+        const target: PlaitElement = { id: 'target', points: [[100, 0]] };
+        const fixture = setupTestingBoard([], [line, target]);
+        const { board } = fixture;
+        let renderedTarget: PlaitElement | undefined;
+        class Line extends ElementFlavour {
+            onContextChanged() {
+                renderedTarget = getElementById(this.board, this.element.targetId);
+            }
+        }
+        board.drawElement = ({ element }) => (element === line ? Line : ElementFlavour);
+        const render = new ListRender(board);
+        const context = { board, parent: board, parentG: PlaitBoard.getElementHost(board) };
+        render.initialize(board.children, context);
+
+        const moved: PlaitElement = { ...target, points: [[280, 0]] };
+        board.children = [line, moved];
+        render.update(board.children, context);
+        expect(renderedTarget).toBe(moved);
+
+        render.destroy();
+        fixture.destroy();
+    });
+});
+
 describe('mountElementG', () => {
     describe('default', () => {
         it('container g should have correct position', () => {});

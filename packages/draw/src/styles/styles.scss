@@ -16,4 +16,20 @@
     &.line-text-resizing .slate-editable-container {
         cursor: move;
     }
+
+    .swimlane-insert {
+        visibility: hidden;
+        pointer-events: none;
+        filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.18));
+
+        &.hovered {
+            visibility: visible;
+        }
+
+        text {
+            font-size: 12px;
+            text-anchor: middle;
+            dominant-baseline: central;
+        }
+    }
 }

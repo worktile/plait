@@ -14,14 +14,27 @@ import {
     PlaitPointerType,
     isDragging,
     isMainPointer,
+    isSecondaryPointer,
+    isHandMode,
+    hasValidAngle,
+    Transforms,
     distanceBetweenPointAndPoint,
     HIT_DISTANCE_BUFFER
 } from '@plait/core';
 import { editCell, getHitCell } from '../utils/table';
 import { withTableResize } from './with-table-resize';
-import { isVirtualKey, isDelete, isSpaceHotkey } from '@plait/common';
+import { isVirtualKey, isDelete, isSpaceHotkey, isResizing } from '@plait/common';
 import { PlaitDrawElement } from '../interfaces';
-import { getSelectedCells, getSelectedTableElements, isHitEdgeOfShape, isSingleSelectTable, setSelectedCells } from '../utils';
+import {
+    clearSelectedCells,
+    getSelectedCells,
+    getSelectedSwimlane,
+    getSelectedTableElements,
+    getSwimlaneCells,
+    isSingleSelectSwimlane,
+    isSingleSelectTable,
+    setSelectedCells
+} from '../utils';
 import { TableEngine } from '../engines/table/table';
 
 export const withTable = (board: PlaitBoard) => {
@@ -115,19 +128,42 @@ export const withTable = (board: PlaitBoard) => {
     };
 
     tableBoard.pointerUp = (event: PointerEvent) => {
-        const isSetSelectionPointer =
-            PlaitBoard.isPointer(tableBoard, PlaitPointerType.selection) || PlaitBoard.isPointer(tableBoard, PlaitPointerType.hand);
-        const isSkip = !isMainPointer(event) || isDragging(tableBoard) || !isSetSelectionPointer;
-        if (isSkip) {
+        const secondary = isSecondaryPointer(event);
+        const isSkip =
+            isDragging(board) || isResizing(board) || isHandMode(board) || !PlaitBoard.isPointer(tableBoard, PlaitPointerType.selection);
+        if (isSkip || (!isMainPointer(event) && !secondary)) {
             pointerUp(event);
             return;
         }
-        if (isSingleSelectTable(tableBoard)) {
-            const point = toViewBoxPoint(tableBoard, toHostPoint(tableBoard, event.x, event.y));
-            const element = getSelectedTableElements(tableBoard)[0];
-            const hitCell = getHitCell(tableBoard, element, point);
-            if (hitCell && hitCell.text) {
-                setSelectedCells(element, [hitCell]);
+        const point = toViewBoxPoint(board, toHostPoint(board, event.x, event.y));
+        const element = getHitElementByPoint(board, point);
+        if (element && PlaitDrawElement.isSwimlane(element)) {
+            const selectedElements = getSelectedElements(board);
+            const isCurrentSingleSwimlane = isSingleSelectSwimlane(board) && getSelectedSwimlane(board) === element;
+            const keepMultipleSelection = secondary && selectedElements.length > 1 && selectedElements.includes(element);
+            const canSelectCell =
+                !event.shiftKey &&
+                !PlaitBoard.isReadonly(board) &&
+                !hasValidAngle(element) &&
+                !keepMultipleSelection &&
+                (!element.groupId || isCurrentSingleSwimlane);
+            if (canSelectCell) {
+                const cell = getHitCell(tableBoard, element, point);
+                if (cell?.text) {
+                    setSelectedCells(element, getSwimlaneCells(element, cell));
+                    if (secondary) {
+                        Transforms.setSelection(board, { anchor: point, focus: point });
+                    }
+                } else if (secondary && isCurrentSingleSwimlane && getSelectedCells(element)?.length) {
+                    clearSelectedCells(element);
+                    Transforms.setSelection(board, { anchor: point, focus: point });
+                }
+            }
+        } else if (!secondary && isSingleSelectTable(board)) {
+            const selectedTable = getSelectedTableElements(board)[0];
+            const hitCell = getHitCell(tableBoard, selectedTable, point);
+            if (hitCell?.text) {
+                setSelectedCells(selectedTable, [hitCell]);
             }
         }
         pointerUp(event);
