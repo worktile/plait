@@ -154,34 +154,19 @@ export function withDrawResize(board: PlaitBoard) {
 
             resizeRef.element.forEach((target) => {
                 const path = PlaitBoard.findPath(board, target);
-                let points;
+                const localPoints = bulkRotationRef ? rotatedDataPoints(target.points, centerPoint, -angle) : target.points;
+                const relativeAngle = (target.angle || 0) - angle;
+                let points = isAxisChangedByAngle(relativeAngle)
+                    ? getResizePointsByOtherwiseAxis(board, localPoints, originPoint, resizeSnapRef.xZoom, resizeSnapRef.yZoom)
+                    : localPoints.map((p) => movePointByZoomAndOriginPoint(p, originPoint, resizeSnapRef.xZoom, resizeSnapRef.yZoom));
                 if (bulkRotationRef) {
-                    const reversedPoints = rotatedDataPoints(target.points, centerPoint, -bulkRotationRef.angle);
-                    points = reversedPoints.map((p: Point) => {
-                        return movePointByZoomAndOriginPoint(p, originPoint, resizeSnapRef.xZoom, resizeSnapRef.yZoom);
-                    }) as [Point, Point];
                     const adjustTargetPoints = points.map((p) => [
                         p[0] + bulkRotationRef!.offsetX,
                         p[1] + bulkRotationRef!.offsetY
                     ]) as Point[];
-                    points = rotatedDataPoints(adjustTargetPoints, bulkRotationRef.newCenterPoint, bulkRotationRef.angle) as [Point, Point];
-                } else {
-                    if (hasValidAngle(target)) {
-                        needCustomActiveRectangle = true;
-                    }
-                    if (hasValidAngle(target) && isAxisChangedByAngle(target.angle!)) {
-                        points = getResizePointsByOtherwiseAxis(
-                            board,
-                            target.points,
-                            originPoint,
-                            resizeSnapRef.xZoom,
-                            resizeSnapRef.yZoom
-                        );
-                    } else {
-                        points = target.points.map((p) => {
-                            return movePointByZoomAndOriginPoint(p, originPoint, resizeSnapRef.xZoom, resizeSnapRef.yZoom);
-                        });
-                    }
+                    points = rotatedDataPoints(adjustTargetPoints, bulkRotationRef.newCenterPoint, angle);
+                } else if (hasValidAngle(target)) {
+                    needCustomActiveRectangle = true;
                 }
 
                 if (PlaitDrawElement.isElementByTable(target)) {

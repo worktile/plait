@@ -222,6 +222,63 @@ describe('swimlane interactions', () => {
         ]);
     }));
 
+    for (const action of ['nudge', 'drag']) {
+        it(`moves either free end of a grouped arrow on ${action} without moving the external binding`, fakeAsync(() => {
+            const group = { id: 'group', type: 'group' };
+            const groupId = group.id;
+            const member = { ...shape(200, 150), groupId };
+            const outside = shape(750, 150);
+            const forward = { ...line([200, 100], [750, 140], undefined, outside.id), groupId };
+            const reverse = { ...line([750, 160], [200, 200], outside.id), groupId };
+            const ungrouped = line([200, 100], [750, 140], undefined, outside.id);
+            const children = [sw, group, member, outside, forward, reverse, ungrouped];
+            const board = setup(children);
+            const [dx, dy] = action === 'nudge' ? [10, 0] : [40, 30];
+            if (action === 'nudge') {
+                nudge(true);
+            } else {
+                drag([20, 120], [20 + dx, 120 + dy]);
+            }
+            expect(board.children[2].points).toEqual(shape(200 + dx, 150 + dy).points);
+            expect(board.children[3]).toEqual(outside);
+            const movedForward = board.children[4] as typeof forward;
+            const movedReverse = board.children[5] as typeof reverse;
+            expect(movedForward.target).toEqual(forward.target);
+            expect(movedReverse.source).toEqual(reverse.source);
+            expect(getArrowLinePoints(board, movedForward)).toEqual([
+                [200 + dx, 100 + dy],
+                [750, 140]
+            ]);
+            expect(getArrowLinePoints(board, movedReverse)).toEqual([
+                [750, 160],
+                [200 + dx, 200 + dy]
+            ]);
+            expect(board.children[6]).toEqual(ungrouped);
+            expect(board.history.undos.length).toBe(1);
+            board.undo();
+            expect(board.children).toEqual(children);
+        }));
+    }
+
+    it('nudges a rotated vector only when both rendered endpoints are inside the body', fakeAsync(() => {
+        const inside = createVectorLineElement(VectorLineShape.straight, [
+            [50, 150],
+            [250, 150]
+        ]);
+        const crossing = createVectorLineElement(VectorLineShape.straight, [
+            [100, 50],
+            [300, 50]
+        ]);
+        inside.angle = crossing.angle = Math.PI / 2;
+        const board = setup([sw, inside, crossing]);
+        nudge(true);
+        expect(board.children[1].points).toEqual([
+            [60, 150],
+            [260, 150]
+        ]);
+        expect(board.children[2]).toEqual(crossing);
+    }));
+
     it('hit tests and collects contents in the local coordinates of a rotated swimlane', fakeAsync(() => {
         sw.angle = Math.PI / 2;
         const board = setup([sw, shape(300, 400), shape(300, -100), shape(500, 100)], []);
@@ -402,6 +459,34 @@ describe('swimlane interactions', () => {
         expect(board.children[1].points![0][0]).toBeCloseTo(190 * scale);
         expect(board.children[1].points![0][1]).toBeCloseTo(90 * scale);
     }));
+
+    for (const shapeFirst of [true, false]) {
+        it(`resizes the right edge with the rotated shape ${shapeFirst ? 'before' : 'after'} the swimlane`, fakeAsync(() => {
+            const inner = shape(200, 100);
+            inner.angle = Math.PI / 2;
+            const children = shapeFirst ? [inner, sw] : [sw, inner];
+            const board = setup(children, children);
+            const check = (scale: number) => {
+                const lane = board.children[shapeFirst ? 1 : 0] as PlaitSwimlane;
+                const rect = board.children[shapeFirst ? 0 : 1];
+                expect(lane.points[0][0]).toBeCloseTo(0);
+                expect(lane.points[0][1]).toBeCloseTo(0);
+                expect(lane.points[1][0]).toBeCloseTo(600 * scale);
+                expect(lane.points[1][1]).toBeCloseTo(300);
+                expect(lane.columns[0].width).toBeCloseTo(42 * scale);
+                expect(rect.points![0][0]).toBeCloseTo(200 * scale - 10);
+                expect(rect.points![0][1]).toBeCloseTo(100 - 10 * scale);
+            };
+            board.pointerDown(createPointerEvent('pointerdown', 600, 150));
+            board.pointerMove(createPointerEvent('pointermove', 900, 150));
+            tick(16);
+            check(1.5);
+            board.pointerMove(createPointerEvent('pointermove', 60, 150));
+            tick(16);
+            board.globalPointerUp(createPointerEvent('pointerup', 60, 150));
+            check(20 / 42);
+        }));
+    }
 
     it('resizes a rotated group along its local axes', fakeAsync(() => {
         const inner = shape(300, 150);

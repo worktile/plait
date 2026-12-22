@@ -362,6 +362,7 @@ describe('swimlane transforms', () => {
         expect(getLineAction(line([0, 0], [0, 0], 'del', 'mov1'), 'move', shapeActions, getPointAction)).toBe('remove');
         expect(getLineAction(line([0, 0], [0, 0], 'mov1', 'mov2'), 'remove', shapeActions, getPointAction)).toBe('remove');
         expect(getLineAction(line([0, 0], [0, 0], 'mov1', 'keep'), 'move', shapeActions, getPointAction)).toBe('keep');
+        expect(getLineAction(line([0, 450], [0, 100], undefined, 'keep'), 'move', shapeActions, getPointAction)).toBe('keep');
         expect(getLineAction(line([0, 0], [0, 0], 'mov1', 'mov2'), 'move', shapeActions, getPointAction)).toBe('move');
         expect(getLineAction(line([0, 100], [0, 500]), 'move', shapeActions, getPointAction)).toBe('move');
         expect(getLineAction(line([0, 0], [0, 0], 'mov1', 'mov2'), undefined, shapeActions, getPointAction)).toBe('move');

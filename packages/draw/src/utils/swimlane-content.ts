@@ -36,15 +36,15 @@ export function getLineAction(
     if (sourceAction === 'remove' || targetAction === 'remove') {
         return 'remove';
     }
-    // Free ends follow the group, but a stationary binding must stay attached.
     if (groupAction) {
-        if (groupAction === 'remove') {
-            return 'remove';
+        if (groupAction !== 'move') {
+            return groupAction;
         }
-        if (groupAction === 'move' && (!sourceId || sourceAction === 'move') && (!targetId || targetAction === 'move')) {
+        // Bound endpoints are resolved from their shapes when drawn. Free ends travel with the group.
+        if (movingSwimlane && (!sourceId || !targetId)) {
             return 'move';
         }
-        return 'keep';
+        return (!sourceId || sourceAction === 'move') && (!targetId || targetAction === 'move') ? 'move' : 'keep';
     }
     if (movingSwimlane) {
         // For ungrouped lines, only the endpoints determine whether manual bends travel with the swimlane.
@@ -207,7 +207,13 @@ function collectSwimlaneContent(
     movingElements?.forEach((element) => shapeActions.set(element.id, 'move'));
     for (const line of lines) {
         const groupAction = line.groupId ? lineGroupActions.get(line.id) ?? 'keep' : undefined;
-        applyAction(line, getLineAction(line, groupAction, shapeActions, getPointAction, !!movingElements));
+        let getLinePointAction = getPointAction;
+        if (movingElements && !groupAction && line.angle) {
+            // Use the rendered bounds, which can differ from the stored points for curves.
+            const center = RectangleClient.getCenterPoint(board.getRectangle(line)!);
+            getLinePointAction = (point) => getPointAction(rotatePoints(point, center, line.angle));
+        }
+        applyAction(line, getLineAction(line, groupAction, shapeActions, getLinePointAction, !!movingElements));
     }
 
     return { moved, removed, groupById, membersByGroupId };

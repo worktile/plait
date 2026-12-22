@@ -130,7 +130,7 @@ export function constrainTableZoom(tables: PlaitBaseTable[], zoom: { xZoom: numb
         const { width, height } = RectangleClient.getRectangleByPoints(table.points);
         const widths = calculateCellsSize(table.columns, width, table.columns.length, true);
         const heights = calculateCellsSize(table.rows, height, table.rows.length, false);
-        const swap = !angle && table.angle && isAxisChangedByAngle(table.angle);
+        const swap = isAxisChangedByAngle((table.angle || 0) - angle);
         minX = Math.max(minX, minimumScale(swap ? heights : widths));
         minY = Math.max(minY, minimumScale(swap ? widths : heights));
     }

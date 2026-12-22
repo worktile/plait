@@ -1,5 +1,5 @@
 import { Ancestor, PlaitBoard, PlaitElement, Point, RectangleClient } from '../interfaces';
-import { getSelectionAngle, hasSameAngle, getRotatedBoundingRectangle, rotatePointsByElement, getRectangleByAngle } from './angle';
+import { getSelectionAngle, getRotatedBoundingRectangle, rotatePointsByElement, getRectangleByAngle } from './angle';
 import { depthFirstRecursion, getIsRecursionFunc } from './tree';
 import { KEY_TO_ELEMENT_MAP } from './weak-maps';
 
@@ -27,15 +27,11 @@ export function getRectangleByElements(board: PlaitBoard, elements: PlaitElement
         }
     });
     if (rectanglesCornerPoints.length > 0) {
-        if (hasSameAngle(elements)) {
-            const angle = getSelectionAngle(elements);
-            return getRotatedBoundingRectangle(rectanglesCornerPoints, angle);
-        } else {
-            const flatCornerPoints: Point[] = rectanglesCornerPoints.reduce((acc: Point[], val) => {
-                return acc.concat(val);
-            }, []);
-            return RectangleClient.getRectangleByPoints(flatCornerPoints);
-        }
+        // Elements a quarter turn apart can still share a rotated selection frame.
+        const angle = getSelectionAngle(elements);
+        return angle
+            ? getRotatedBoundingRectangle(rectanglesCornerPoints, angle)
+            : RectangleClient.getRectangleByPoints(rectanglesCornerPoints);
     } else {
         return {
             x: 0,
