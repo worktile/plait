@@ -8,7 +8,7 @@ import {
     Transforms,
     getElementsInGroup,
     getHighestSelectedElements,
-    getRectangleByElements
+    getBoundingRectangleByElements
 } from '@plait/core';
 
 export const alignTop = (board: PlaitBoard) => {
@@ -59,10 +59,10 @@ export const alignRight = (board: PlaitBoard) => {
 
 function setOffset(board: PlaitBoard, getOffset: (outerRectangle: RectangleClient, rectangle: RectangleClient) => Point) {
     const elements = getHighestSelectedElements(board);
-    const outerRectangle = getRectangleByElements(board, elements, false);
+    const outerRectangle = getBoundingRectangleByElements(board, elements, false);
     elements.forEach((element) => {
         if (!element.points && !PlaitGroupElement.isGroup(element)) return;
-        const rectangle = board.getRectangle(element)!;
+        const rectangle = getBoundingRectangleByElements(board, [element], false);
         const offset = getOffset(outerRectangle, rectangle);
         let updateElements: PlaitElement[] = [];
         if (PlaitGroupElement.isGroup(element)) {
@@ -99,9 +99,9 @@ const distribute = (board: PlaitBoard, isHorizontal: boolean) => {
     const side = isHorizontal ? 'width' : 'height';
     const highestSelectedElements = getHighestSelectedElements(board);
     const refs = highestSelectedElements.map((element) => {
-        return { element, rectangle: board.getRectangle(element)! };
+        return { element, rectangle: getBoundingRectangleByElements(board, [element], false) };
     });
-    const outerRectangle = getRectangleByElements(board, highestSelectedElements, false);
+    const outerRectangle = getBoundingRectangleByElements(board, highestSelectedElements, false);
     const minRectangleRef = refs.sort((a, b) => a.rectangle[axis] - b.rectangle[axis])[0];
     const maxRectangleRef = refs.sort((a, b) => b.rectangle[axis] + b.rectangle[side] - (a.rectangle[axis] + a.rectangle[side]))[0];
     const minIndex = refs.findIndex((ref) => ref === minRectangleRef);

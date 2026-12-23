@@ -1,11 +1,17 @@
-import { Ancestor, PlaitBoard, PlaitElement, Point, RectangleClient } from '../interfaces';
-import { getSelectionAngle, getRotatedBoundingRectangle, rotatePointsByElement, getRectangleByAngle } from './angle';
+import { Ancestor, PlaitBoard, PlaitElement, PlaitGroupElement, Point, RectangleClient } from '../interfaces';
+import { getSelectionAngle, getRotatedBoundingRectangle, rotatePointsByElement } from './angle';
+import { getAllElementsInGroup } from './group';
 import { depthFirstRecursion, getIsRecursionFunc } from './tree';
 import { KEY_TO_ELEMENT_MAP } from './weak-maps';
 
-export function getRectangleByElements(board: PlaitBoard, elements: PlaitElement[], recursion: boolean): RectangleClient {
+function getRectangleInFrame(board: PlaitBoard, elements: PlaitElement[], recursion: boolean, angle: number): RectangleClient {
     const rectanglesCornerPoints: [Point, Point, Point, Point][] = [];
     const callback = (node: PlaitElement) => {
+        // A group's own rectangle is local to its members' selection angle.
+        if (PlaitGroupElement.isGroup(node)) {
+            getAllElementsInGroup(board, node, true).forEach(callback);
+            return;
+        }
         const nodeRectangle = board.getRectangle(node);
         if (nodeRectangle) {
             const cornerPoints = RectangleClient.getCornerPoints(nodeRectangle);
@@ -27,8 +33,6 @@ export function getRectangleByElements(board: PlaitBoard, elements: PlaitElement
         }
     });
     if (rectanglesCornerPoints.length > 0) {
-        // Elements a quarter turn apart can still share a rotated selection frame.
-        const angle = getSelectionAngle(elements);
         return angle
             ? getRotatedBoundingRectangle(rectanglesCornerPoints, angle)
             : RectangleClient.getRectangleByPoints(rectanglesCornerPoints);
@@ -42,14 +46,18 @@ export function getRectangleByElements(board: PlaitBoard, elements: PlaitElement
     }
 }
 
+/** Selection bounds before applying getSelectionAngle around their center. */
+export function getRectangleByElements(board: PlaitBoard, elements: PlaitElement[], recursion: boolean): RectangleClient {
+    return getRectangleInFrame(board, elements, recursion, getSelectionAngle(elements));
+}
+
+/** Axis-aligned board bounds from the elements' rotated corners. */
 export function getBoundingRectangleByElements(board: PlaitBoard, elements: PlaitElement[], recursion: boolean): RectangleClient {
-    const rectangle = getRectangleByElements(board, elements, recursion)!;
-    const angle = getSelectionAngle(elements);
-    return getRectangleByAngle(rectangle, angle);
+    return getRectangleInFrame(board, elements, recursion, 0);
 }
 
 export function getBoardRectangle(board: PlaitBoard): RectangleClient {
-    return getRectangleByElements(board, board.children, true);
+    return getBoundingRectangleByElements(board, board.children, true);
 }
 
 export function getElementById<T extends PlaitElement = PlaitElement>(

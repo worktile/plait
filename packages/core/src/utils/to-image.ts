@@ -1,5 +1,5 @@
 import { PlaitBoard, PlaitElement, RectangleClient } from '../interfaces';
-import { findElements, getRectangleByElements } from './element';
+import { findElements, getBoundingRectangleByElements } from './element';
 
 const FOREIGN_OBJECT_EXPRESSION = `foreignObject[class^='foreign-object']`;
 
@@ -188,11 +188,15 @@ async function cloneSvg(board: PlaitBoard, elements: PlaitElement[], rectangle: 
     return cloneSvgElement;
 }
 
-export async function toSvgData(board: PlaitBoard, options: ToImageOptions) {
+async function getSvgExport(board: PlaitBoard, options: ToImageOptions) {
     const elements = options.elements || findElements(board, { match: () => true, recursion: () => true, isReverse: false });
-    const targetRectangle = getRectangleByElements(board, elements, false);
-    const cloneSvgElement = await cloneSvg(board, elements, targetRectangle, options);
-    const svgData = new XMLSerializer().serializeToString(cloneSvgElement);
+    const rectangle = getBoundingRectangleByElements(board, elements, false);
+    const svg = await cloneSvg(board, elements, rectangle, options);
+    return { svgData: new XMLSerializer().serializeToString(svg), rectangle };
+}
+
+export async function toSvgData(board: PlaitBoard, options: ToImageOptions) {
+    const { svgData } = await getSvgExport(board, options);
     return svgData;
 }
 
@@ -206,14 +210,12 @@ export async function toImage(board: PlaitBoard, options: ToImageOptions) {
     if (!board) {
         return undefined;
     }
-    const elements = options.elements || findElements(board, { match: () => true, recursion: () => true, isReverse: false });
-    const targetRectangle = getRectangleByElements(board, elements, false);
+    const { svgData, rectangle } = await getSvgExport(board, { ...options, fillStyle: '' });
     const { ratio = 2, fillStyle = 'transparent' } = options;
-    const { width, height } = targetRectangle;
+    const { width, height } = rectangle;
     const ratioWidth = width * ratio;
     const ratioHeight = height * ratio;
 
-    const svgData = await toSvgData(board, { ...options, fillStyle: '' });
     const { canvas, ctx } = createCanvas(ratioWidth, ratioHeight, fillStyle);
     const imgSrc = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgData)}`;
     try {

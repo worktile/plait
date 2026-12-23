@@ -1,7 +1,7 @@
 import {
     createG,
     Direction,
-    getRectangleByElements,
+    getBoundingRectangleByElements,
     PlaitBoard,
     RectangleClient,
     setStrokeLinecap,
@@ -34,7 +34,7 @@ export function drawAbstractIncludedOutline(
     const isHorizontal = isHorizontalLayout(nodeLayout);
 
     const includedElements = parentElement.children.slice(element.start!, element.end! + 1);
-    const abstractRectangle = getRectangleByElements(board, includedElements, true);
+    const abstractRectangle = getBoundingRectangleByElements(board, includedElements, true);
     const activeAbstractRectangle = toActiveRectangleFromViewBoxRectangle(board, abstractRectangle);
     let activeAbstractOutlineRectangle = RectangleClient.getOutlineRectangle(activeAbstractRectangle, -ABSTRACT_INCLUDED_OUTLINE_OFFSET);
 

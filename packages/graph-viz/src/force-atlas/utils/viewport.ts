@@ -8,7 +8,7 @@ import {
     calcNewViewBox,
     clampZoomLevel,
     getRealScrollBarWidth,
-    getRectangleByElements,
+    getBoundingRectangleByElements,
     getViewportOrigination,
     isHandMode,
     setIsFromViewportChange,
@@ -275,7 +275,7 @@ export function fitForceAtlasViewport(board: PlaitBoard, options: FitForceAtlasV
     }
 
     const targetElements = options.elements?.length ? options.elements : board.children;
-    const elementHostBox = getRectangleByElements(board, targetElements, true);
+    const elementHostBox = getBoundingRectangleByElements(board, targetElements, true);
     const viewportWidth = Math.max(1, boardContainerRect.width - 2 * padding);
     const viewportHeight = Math.max(1, boardContainerRect.height - 2 * padding);
     let targetZoom = 1;

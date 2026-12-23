@@ -4,13 +4,14 @@ import { createG, isMainPointer } from '../utils/dom/common';
 import { Point } from '../interfaces/point';
 import { Transforms } from '../transforms';
 import { PlaitElement } from '../interfaces/element';
-import { getHitElementByPoint, getSelectedElements, isHitSelectedRectangle } from '../utils/selected-element';
+import { getHitElementByPoint, getHitSelectionRectangle, getSelectedElements, isHitSelectedRectangle } from '../utils/selected-element';
 import { PlaitNode } from '../interfaces/node';
 import { throttleRAF } from '../utils/common';
 import { cacheMovingElements, getMovingElements, isMovingElements, removeMovingElements } from '../utils/moving-element';
 import { MERGING } from '../interfaces/history';
 import {
     getRectangleByElements,
+    getBoundingRectangleByElements,
     distanceBetweenPointAndPoint,
     toHostPoint,
     toViewBoxPoint,
@@ -101,9 +102,8 @@ export function withMoving(board: PlaitBoard) {
         } else {
             // 只有判定用户未击中元素之后才可以验证用户是否击中了已选元素所在的空白区域
             // Only after it is determined that the user has not hit the element can it be verified whether the user hit the blank area where the selected element is located.
-            const targetRectangle = selectedTargetElements.length > 0 && getRectangleByElements(board, selectedTargetElements, false);
-            const isHitInTargetRectangle = targetRectangle && RectangleClient.isPointInRectangle(targetRectangle, point);
-            if (isHitInTargetRectangle) {
+            const targetRectangle = getHitSelectionRectangle(board, selectedTargetElements, point);
+            if (targetRectangle) {
                 startPoint = point;
                 pointerId = event.pointerId;
                 activeElements = selectedTargetElements;
@@ -190,7 +190,7 @@ export function withMoving(board: PlaitBoard) {
     board.globalPointerUp = (event) => {
         if (event.altKey && activeElements.length) {
             const validElements = getValidElements(board, activeElements);
-            const rectangle = getRectangleByElements(board, validElements, false);
+            const rectangle = getBoundingRectangleByElements(board, validElements, false);
             duplicateElements(board, validElements, [rectangle.x + offsetX, rectangle.y + offsetY]);
         }
         isPreventDefault = false;

@@ -1,4 +1,4 @@
-import { Direction, PlaitBoard, createG, drawLinearPath, getRectangleByElements } from '@plait/core';
+import { Direction, PlaitBoard, createG, drawLinearPath, getBoundingRectangleByElements } from '@plait/core';
 import { MindNode } from '../../../interfaces/node';
 import { getRectangleByNode } from '../../position/node';
 import { HorizontalPlacement, PointPlacement, VerticalPlacement } from '../../../interfaces/types';
@@ -19,7 +19,7 @@ export function drawAbstractLink(board: PlaitBoard, node: MindNode, isHorizontal
     let includedElements = parent.children.slice(node.origin.start, node.origin.end! + 1).map((node) => {
         return node.origin;
     });
-    const includedElementsRectangle = getRectangleByElements(board, includedElements, true);
+    const includedElementsRectangle = getBoundingRectangleByElements(board, includedElements, true);
 
     const linkDirection = getLayoutDirection(node, isHorizontal);
     const bezierBeginPlacement = [HorizontalPlacement.right, VerticalPlacement.top] as PointPlacement;

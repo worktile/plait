@@ -1,19 +1,26 @@
 import { fakeAsync, tick } from '@angular/core/testing';
 import { withGroup } from '@plait/common';
 import {
+    BoardTransforms,
     ELEMENT_TO_REF,
     NODE_TO_G,
     NODE_TO_CONTAINER_G,
+    PlaitBoard,
     PlaitElement,
     Point,
     TestingBoardFixture,
     WritableClipboardOperationType,
+    cacheSelectedElements,
     createG,
     createPointerEvent,
     deleteFragment,
+    getBoundingRectangleByElements,
+    getHitSelectedElements,
     getSelectedElements,
     getSelectedTargetElements,
     setupTestingBoard,
+    toImage,
+    toSvgData,
     withHistory,
     withMoving,
     withOptions,
@@ -460,12 +467,87 @@ describe('swimlane interactions', () => {
         expect(board.children[1].points![0][1]).toBeCloseTo(90 * scale);
     }));
 
+    it('hit tests a single rotated swimlane in its local frame', () => {
+        const board = setup([sw]);
+        for (const angle of [0, Math.PI]) {
+            sw.angle = angle;
+            expect(getHitSelectedElements(board, [550, 150])).toEqual([sw]);
+            expect(getHitSelectedElements(board, [300, 400])).toEqual([]);
+        }
+        for (const angle of [Math.PI / 2, (3 * Math.PI) / 2]) {
+            sw.angle = angle;
+            expect(getHitSelectedElements(board, [550, 150])).toEqual([]);
+            expect(getHitSelectedElements(board, [300, 400])).toEqual([sw]);
+        }
+        sw.angle = Math.PI / 4;
+        expect(getHitSelectedElements(board, [460, 310])).toEqual([sw]);
+        expect(getHitSelectedElements(board, [460, -10])).toEqual([]);
+    });
+
+    it('uses the visible outline for a 45 degree selection with perpendicular elements', () => {
+        const inner = shape(300, 150);
+        sw.angle = Math.PI / 4;
+        inner.angle = (3 * Math.PI) / 4;
+        const board = setup([sw, inner], [sw, inner]);
+        expect(getHitSelectedElements(board, [460, 310])).toEqual([sw, inner]);
+        expect(getHitSelectedElements(board, [460, -10])).toEqual([]);
+    });
+
+    it('measures a group from its rotated members in board coordinates', () => {
+        const group = { id: 'group', type: 'group' };
+        const inner = shape(200, 100);
+        inner.angle = Math.PI / 2;
+        inner.groupId = sw.groupId = group.id;
+        const board = setup([inner, sw, group]);
+        expect(getBoundingRectangleByElements(board, [group], false)).toEqual({ x: 0, y: 0, width: 600, height: 300 });
+        expect(PlaitBoard.getRectangle(board)).toEqual({ x: 0, y: 0, width: 600, height: 300 });
+    });
+
     for (const shapeFirst of [true, false]) {
-        it(`resizes the right edge with the rotated shape ${shapeFirst ? 'before' : 'after'} the swimlane`, fakeAsync(() => {
+        const order = shapeFirst ? 'before' : 'after';
+        const setupMixedSelection = () => {
             const inner = shape(200, 100);
             inner.angle = Math.PI / 2;
             const children = shapeFirst ? [inner, sw] : [sw, inner];
-            const board = setup(children, children);
+            return setup(children, children);
+        };
+
+        it(`exports the full drawing with the rotated shape ${order} the swimlane`, async () => {
+            const board = setupMixedSelection();
+            board.children.forEach((element) => NODE_TO_G.set(element, createG()));
+            const svg = await toSvgData(board, {});
+            const root = new DOMParser().parseFromString(svg, 'image/svg+xml').documentElement;
+            expect(root.getAttribute('viewBox')).toBe('-4,-4,608,308');
+            const image = new Image();
+            image.src = (await toImage(board, {}))!;
+            await image.decode();
+            expect([image.naturalWidth, image.naturalHeight]).toEqual([1200, 600]);
+        });
+
+        it(`fits the viewport with the rotated shape ${order} the swimlane`, () => {
+            const board = setupMixedSelection();
+            spyOn(PlaitBoard.getBoardContainer(board), 'getBoundingClientRect').and.returnValue(new DOMRect(0, 0, 332, 632));
+            BoardTransforms.fitViewport(board);
+            expect(board.viewport.zoom).toBeCloseTo(0.5);
+            BoardTransforms.fitViewportWidth(board, { autoFitPadding: 16, limitHeight: 632, containerClass: 'board' });
+            expect(board.viewport.zoom).toBeCloseTo(0.5);
+        });
+
+        it(`only starts a drag inside the selection with the rotated shape ${order} the swimlane`, fakeAsync(() => {
+            const board = setupMixedSelection();
+            const children = board.children;
+            expect(getHitSelectedElements(board, [300, 400])).toEqual([]);
+            expect(getHitSelectedElements(board, [20, 120])).toEqual(children);
+            drag([300, 400], [350, 440]);
+            expect(board.children).toEqual(children);
+            cacheSelectedElements(board, children);
+            drag([20, 120], [70, 160]);
+            expect(board.children[shapeFirst ? 1 : 0].points![0]).toEqual([50, 40]);
+            expect(board.children[shapeFirst ? 0 : 1].points).toEqual(shape(250, 140).points);
+        }));
+
+        it(`resizes the right edge with the rotated shape ${order} the swimlane`, fakeAsync(() => {
+            const board = setupMixedSelection();
             const check = (scale: number) => {
                 const lane = board.children[shapeFirst ? 1 : 0] as PlaitSwimlane;
                 const rect = board.children[shapeFirst ? 0 : 1];
