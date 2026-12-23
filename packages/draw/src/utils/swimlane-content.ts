@@ -157,7 +157,7 @@ function collectSwimlaneContent(
 
     const moved = new Set<PlaitElement>();
     const removed = new Set<PlaitElement>();
-    const shapeActions = new Map<string, SwimlaneContentAction>();
+    const elementActions = new Map<string, SwimlaneContentAction>();
     const lineGroupActions = new Map<string, SwimlaneContentAction>();
     const applyAction = (element: PlaitElement, action: SwimlaneContentAction) => {
         if (action === 'remove') {
@@ -189,7 +189,7 @@ function collectSwimlaneContent(
                 } else {
                     applyAction(member, action);
                     if (PlaitDrawElement.isShapeElement(member)) {
-                        shapeActions.set(member.id, action);
+                        elementActions.set(member.id, action);
                     }
                 }
             }
@@ -198,22 +198,22 @@ function collectSwimlaneContent(
             if (rect) {
                 const action = getPointAction(RectangleClient.getCenterPoint(rect));
                 applyAction(element, action);
-                shapeActions.set(element.id, action);
+                elementActions.set(element.id, action);
             }
         }
     }
 
-    // Explicitly selected shapes may be outside the body or grouped with the swimlane.
-    movingElements?.forEach((element) => shapeActions.set(element.id, 'move'));
+    // A fully selected group takes precedence over its center, even for bound lines filtered out by isMovable.
+    movingElements?.forEach((element) => elementActions.set(element.id, 'move'));
     for (const line of lines) {
-        const groupAction = line.groupId ? lineGroupActions.get(line.id) ?? 'keep' : undefined;
+        const groupAction = line.groupId ? elementActions.get(line.groupId) ?? lineGroupActions.get(line.id) ?? 'keep' : undefined;
         let getLinePointAction = getPointAction;
         if (movingElements && !groupAction && line.angle) {
             // Use the rendered bounds, which can differ from the stored points for curves.
             const center = RectangleClient.getCenterPoint(board.getRectangle(line)!);
             getLinePointAction = (point) => getPointAction(rotatePoints(point, center, line.angle));
         }
-        applyAction(line, getLineAction(line, groupAction, shapeActions, getLinePointAction, !!movingElements));
+        applyAction(line, getLineAction(line, groupAction, elementActions, getLinePointAction, !!movingElements));
     }
 
     return { moved, removed, groupById, membersByGroupId };

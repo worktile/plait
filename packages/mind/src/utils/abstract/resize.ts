@@ -1,4 +1,4 @@
-import { PlaitBoard, PlaitElement, Point, RectangleClient, getBoundingRectangleByElements, getSelectedElements } from '@plait/core';
+import { PlaitBoard, PlaitElement, Point, RectangleClient, getRectangleByElements, getSelectedElements } from '@plait/core';
 import { MindElement } from '../../interfaces';
 import { AbstractNode, LayoutNode, MindLayoutType, isHorizontalLayout } from '@plait/layouts';
 import { ABSTRACT_HANDLE_MASK_WIDTH, ABSTRACT_INCLUDED_OUTLINE_OFFSET } from '../../constants/abstract-node';
@@ -74,8 +74,8 @@ export const getLocationScope = (
             minNode = parentChildren[0];
         }
 
-        const minNodeRectangle = getBoundingRectangleByElements(board, [minNode], true);
-        const endNodeRectangle = getBoundingRectangleByElements(board, [endNode], false);
+        const minNodeRectangle = getRectangleByElements(board, [minNode], true);
+        const endNodeRectangle = getRectangleByElements(board, [endNode], false);
 
         if (isHorizontal) {
             return {
@@ -105,8 +105,8 @@ export const getLocationScope = (
             maxNode = parentChildren[children.length - 1];
         }
 
-        const maxNodeRectangle = getBoundingRectangleByElements(board, [maxNode], true);
-        const startNodeRectangle = getBoundingRectangleByElements(board, [startNode], false);
+        const maxNodeRectangle = getRectangleByElements(board, [maxNode], true);
+        const startNodeRectangle = getRectangleByElements(board, [startNode], false);
 
         if (isHorizontal) {
             return {
@@ -128,7 +128,7 @@ export const getHitAbstractHandle = (board: PlaitBoard, element: MindElement, po
 
     const parentElement = MindElement.getParent(element);
     const includedElements = parentElement.children.slice(element.start!, element.end! + 1);
-    let abstractRectangle = getBoundingRectangleByElements(board, includedElements, true);
+    let abstractRectangle = getRectangleByElements(board, includedElements, true);
     abstractRectangle = RectangleClient.getOutlineRectangle(abstractRectangle, -ABSTRACT_INCLUDED_OUTLINE_OFFSET);
 
     const startHandleRec = getAbstractHandleRectangle(abstractRectangle, isHorizontal, AbstractHandlePosition.start);
@@ -171,17 +171,17 @@ export function findLocationLeftIndex(board: PlaitBoard, parentChildren: MindEle
         return !AbstractNode.isAbstract(child);
     });
     const recArray = children.map((child) => {
-        return getBoundingRectangleByElements(board, [child], false);
+        return getRectangleByElements(board, [child], false);
     });
 
-    const firstRec = getBoundingRectangleByElements(board, [children[0]], true);
+    const firstRec = getRectangleByElements(board, [children[0]], true);
     const fakeLeftRec = {
         x: firstRec.x - firstRec.width,
         y: firstRec.y - firstRec.height,
         width: firstRec.width,
         height: firstRec.height
     };
-    const lastRec = getBoundingRectangleByElements(board, [children[children.length - 1]], true);
+    const lastRec = getRectangleByElements(board, [children[children.length - 1]], true);
     const fakeRightRec = {
         x: lastRec.x + lastRec.width,
         y: lastRec.y + lastRec.height,

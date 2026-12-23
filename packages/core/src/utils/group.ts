@@ -3,7 +3,7 @@ import { Path, PlaitBoard, PlaitElement, PlaitGroup, PlaitGroupElement, Rectangl
 import { getSelectionAngle, setAngleForG } from './angle';
 import { createG } from './dom';
 import { drawRectangle } from './drawing/rectangle';
-import { getRectangleByElements } from './element';
+import { getRectangleByElements, getSelectionRectangle } from './element';
 import { idCreator } from './id-creator';
 import { getSelectedElements } from './selected-element';
 import { isSelectionMoving } from './selection';
@@ -197,7 +197,7 @@ export const createGroupRectangleG = (board: PlaitBoard, elements: PlaitElement[
                 groupRectangleG = createG();
             }
             const elements = getElementsInGroupByElement(board, item);
-            const rectangle = getRectangleByElements(board, elements, false);
+            const rectangle = getSelectionRectangle(board, elements);
             const rectangleG = drawRectangle(board, rectangle, {
                 stroke: SELECTION_BORDER_COLOR,
                 strokeWidth: ACTIVE_STROKE_WIDTH,

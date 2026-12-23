@@ -15,7 +15,7 @@ import {
     createG,
     getSelectionAngle,
     getRectangleByAngle,
-    getRectangleByElements,
+    getSelectionRectangle,
     SnapDelta,
     SnapRef,
     getSnapRectangles,
@@ -71,7 +71,7 @@ export function getSnapResizingRefOptions(
     let resizeOriginPoint: Point[] = [];
     if (Array.isArray(resizeRef.element)) {
         activeElements = resizeRef.element;
-        const rectangle = getRectangleByElements(board, resizeRef.element, false);
+        const rectangle = getSelectionRectangle(board, resizeRef.element);
         resizeOriginPoint = RectangleClient.getPoints(rectangle);
     } else {
         activeElements = [resizeRef.element];

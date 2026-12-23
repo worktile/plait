@@ -16,7 +16,7 @@ import {
     RectangleClient,
     Transforms,
     createG,
-    getRectangleByElements,
+    getSelectionRectangle,
     getSelectedElements,
     isSelectionMoving,
     getSelectionAngle,
@@ -71,7 +71,7 @@ export function withDrawResize(board: PlaitBoard) {
         canResize,
         hitTest: (point: Point) => {
             const elements = getSelectedElements(board) as PlaitDrawElement[];
-            const boundingRectangle = getRectangleByElements(board, elements, false);
+            const boundingRectangle = getSelectionRectangle(board, elements);
             const angle = getSelectionAngle(elements);
             const handleRef = getHitRectangleResizeHandleRef(board, boundingRectangle, point, angle);
             if (handleRef) {
@@ -185,13 +185,7 @@ export function withDrawResize(board: PlaitBoard) {
                     } else {
                         // The image element does not follow the resize, but moves based on the center point.
                         const targetRectangle = RectangleClient.getRectangleByPoints(target.points);
-                        const centerPoint = RectangleClient.getCenterPoint(targetRectangle);
-                        const newCenterPoint = movePointByZoomAndOriginPoint(
-                            centerPoint,
-                            originPoint,
-                            resizeSnapRef.xZoom,
-                            resizeSnapRef.yZoom
-                        );
+                        const newCenterPoint = RectangleClient.getCenterPointByPoints(points);
                         const newTargetRectangle = RectangleClient.getRectangleByCenterPoint(
                             newCenterPoint,
                             targetRectangle.width,
@@ -330,7 +324,7 @@ export const generatorResizeHandles = (board: PlaitBoard, resizeActivePoints?: P
     const elements = getSelectedElements(board) as PlaitDrawElement[];
     const boundingRectangle = needCustomActiveRectangle
         ? RectangleClient.getRectangleByPoints(resizeActivePoints!)
-        : getRectangleByElements(board, elements, false);
+        : getSelectionRectangle(board, elements);
     const boundingActiveRectangle = toActiveRectangleFromViewBoxRectangle(board, boundingRectangle);
     let corners = RectangleClient.getCornerPoints(boundingActiveRectangle);
     const angle = getSelectionAngle(elements);

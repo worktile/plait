@@ -1,22 +1,24 @@
 import { Ancestor, PlaitBoard, PlaitElement, PlaitGroupElement, Point, RectangleClient } from '../interfaces';
-import { getSelectionAngle, getRotatedBoundingRectangle, rotatePointsByElement } from './angle';
+import { getSelectionAngle, hasSameAngle, getRotatedBoundingRectangle, rotatePoints } from './angle';
 import { getAllElementsInGroup } from './group';
 import { depthFirstRecursion, getIsRecursionFunc } from './tree';
 import { KEY_TO_ELEMENT_MAP } from './weak-maps';
 
-function getRectangleInFrame(board: PlaitBoard, elements: PlaitElement[], recursion: boolean, angle: number): RectangleClient {
+function getRectangleInFrame(board: PlaitBoard, elements: PlaitElement[], recursion: boolean, frame: number | 'board'): RectangleClient {
     const rectanglesCornerPoints: [Point, Point, Point, Point][] = [];
     const callback = (node: PlaitElement) => {
-        // A group's own rectangle is local to its members' selection angle.
-        if (PlaitGroupElement.isGroup(node)) {
+        // A group can report local bounds when all its members share a rotation.
+        if (frame === 'board' && PlaitGroupElement.isGroup(node)) {
             getAllElementsInGroup(board, node, true).forEach(callback);
             return;
         }
         const nodeRectangle = board.getRectangle(node);
         if (nodeRectangle) {
             const cornerPoints = RectangleClient.getCornerPoints(nodeRectangle);
-            const rotatedCornerPoints = rotatePointsByElement(cornerPoints, node) || cornerPoints;
-            rectanglesCornerPoints.push(rotatedCornerPoints);
+            // Use the same pivot as the renderer, including curves whose bounds extend beyond their control points.
+            rectanglesCornerPoints.push(
+                node.angle ? rotatePoints(cornerPoints, RectangleClient.getCenterPoint(nodeRectangle), node.angle) : cornerPoints
+            );
         } else {
             console.error(`can not get rectangle of element:`, node);
         }
@@ -33,8 +35,8 @@ function getRectangleInFrame(board: PlaitBoard, elements: PlaitElement[], recurs
         }
     });
     if (rectanglesCornerPoints.length > 0) {
-        return angle
-            ? getRotatedBoundingRectangle(rectanglesCornerPoints, angle)
+        return frame !== 'board' && frame
+            ? getRotatedBoundingRectangle(rectanglesCornerPoints, frame)
             : RectangleClient.getRectangleByPoints(rectanglesCornerPoints);
     } else {
         return {
@@ -46,14 +48,19 @@ function getRectangleInFrame(board: PlaitBoard, elements: PlaitElement[], recurs
     }
 }
 
-/** Selection bounds before applying getSelectionAngle around their center. */
+/** Preserve the shared angle only when every element has the same rotation. */
 export function getRectangleByElements(board: PlaitBoard, elements: PlaitElement[], recursion: boolean): RectangleClient {
-    return getRectangleInFrame(board, elements, recursion, getSelectionAngle(elements));
+    return getRectangleInFrame(board, elements, recursion, hasSameAngle(elements) ? elements[0].angle! : 0);
+}
+
+/** A selection can share a local frame even when its members differ by a quarter turn. */
+export function getSelectionRectangle(board: PlaitBoard, elements: PlaitElement[]): RectangleClient {
+    return getRectangleInFrame(board, elements, false, getSelectionAngle(elements));
 }
 
 /** Axis-aligned board bounds from the elements' rotated corners. */
 export function getBoundingRectangleByElements(board: PlaitBoard, elements: PlaitElement[], recursion: boolean): RectangleClient {
-    return getRectangleInFrame(board, elements, recursion, 0);
+    return getRectangleInFrame(board, elements, recursion, 'board');
 }
 
 export function getBoardRectangle(board: PlaitBoard): RectangleClient {

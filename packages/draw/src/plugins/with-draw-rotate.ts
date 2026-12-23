@@ -3,7 +3,7 @@ import {
     PlaitBoard,
     RectangleClient,
     Transforms,
-    getRectangleByElements,
+    getSelectionRectangle,
     getSelectedElements,
     getSelectionAngle,
     isMainPointer,
@@ -52,7 +52,7 @@ export const withDrawRotate = (board: PlaitBoard) => {
         }
         const activePoint = toActivePoint(board, event.x, event.y);
         const elements = getSelectedElements(board) as PlaitDrawElement[];
-        const rectangle = getRectangleByElements(board, elements, false);
+        const rectangle = getSelectionRectangle(board, elements);
         const activeRectangle = toActiveRectangleFromViewBoxRectangle(board, rectangle);
         const handleRectangle = getRotateHandleRectangle(activeRectangle);
         const angle = getSelectionAngle(elements);
@@ -72,7 +72,7 @@ export const withDrawRotate = (board: PlaitBoard) => {
             const isShift = !!event.shiftKey;
             addRotating(board, rotateRef);
             const endPoint = toActivePoint(board, event.x, event.y);
-            const rectangle = getRectangleByElements(board, rotateRef.elements, false);
+            const rectangle = getSelectionRectangle(board, rotateRef.elements);
             const activeRectangle = toActiveRectangleFromViewBoxRectangle(board, rectangle);
             const selectionCenterPoint = RectangleClient.getCenterPoint(activeRectangle);
             if (!getSelectionAngle(rotateRef.elements) && rotateRef.elements.length > 1) {
@@ -134,7 +134,7 @@ export const withDrawRotate = (board: PlaitBoard) => {
 
         if (canRotate() && !isSelectionMoving(board)) {
             if (needCustomActiveRectangle && rotateRef) {
-                const boundingRectangle = getRectangleByElements(board, rotateRef.elements, false);
+                const boundingRectangle = getSelectionRectangle(board, rotateRef.elements);
                 const boundingActiveRectangle = toActiveRectangleFromViewBoxRectangle(board, boundingRectangle);
                 rotateHandleG = drawRotateHandle(board, boundingActiveRectangle);
                 rotateHandleG.classList.add(ROTATE_HANDLE_CLASS_NAME);
@@ -143,7 +143,7 @@ export const withDrawRotate = (board: PlaitBoard) => {
                 }
             } else {
                 const elements = getSelectedElements(board) as PlaitDrawElement[];
-                const boundingRectangle = getRectangleByElements(board, elements, false);
+                const boundingRectangle = getSelectionRectangle(board, elements);
                 const boundingActiveRectangle = toActiveRectangleFromViewBoxRectangle(board, boundingRectangle);
                 rotateHandleG = drawRotateHandle(board, boundingActiveRectangle);
                 rotateHandleG.classList.add(ROTATE_HANDLE_CLASS_NAME);
@@ -155,7 +155,7 @@ export const withDrawRotate = (board: PlaitBoard) => {
 
     board.drawSelectionRectangle = () => {
         if (needCustomActiveRectangle && rotateRef) {
-            const rectangle = getRectangleByElements(board, rotateRef.elements, false);
+            const rectangle = getSelectionRectangle(board, rotateRef.elements);
             const activeRectangle = toActiveRectangleFromViewBoxRectangle(board, rectangle);
             const rectangleG = drawRectangle(board, RectangleClient.inflate(activeRectangle, ACTIVE_STROKE_WIDTH), {
                 stroke: SELECTION_BORDER_COLOR,

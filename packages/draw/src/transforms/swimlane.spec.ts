@@ -115,6 +115,24 @@ describe('swimlane transforms', () => {
         });
     }
 
+    it('keeps a mixed-rotation group in the second lane when removing the first', () => {
+        const sw = createDefaultSwimlane(SwimlaneDrawSymbols.swimlaneHorizontalWithHeader, [
+            [0, 0],
+            [600, 450]
+        ]);
+        const group = { id: 'group', type: 'group' };
+        const members = [
+            { ...shape(200, 100), angle: Math.PI / 4, groupId: group.id },
+            { ...shape(400, 100), angle: (3 * Math.PI) / 4, groupId: group.id },
+            { ...shape(200, 220), angle: Math.PI / 4, groupId: group.id }
+        ];
+        fixture = setupTestingBoard([withDraw], [sw, group, ...members]);
+        const { board } = fixture;
+        removeSwimlaneRow(board, sw, 0);
+        expect(board.children.slice(1).map((element) => element.id)).toEqual([group.id, ...members.map((member) => member.id)]);
+        expect(board.children[4]?.points).toEqual(shape(200, 70).points);
+    });
+
     it('uses the center inside the body and shifts the entire group when inserting a fixed-width column', () => {
         const sw = createDefaultSwimlane(SwimlaneDrawSymbols.swimlaneVerticalWithHeader, [
             [0, 0],

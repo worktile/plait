@@ -7,7 +7,7 @@ import { PlaitElement } from '../interfaces/element';
 import { Point } from '../interfaces/point';
 import { sortElements } from './position';
 import { RectangleClient } from '../interfaces/rectangle-client';
-import { getRectangleByElements } from './element';
+import { getSelectionRectangle } from './element';
 import { getSelectionAngle, rotatePoints } from './angle';
 import { PlaitOptionsBoard } from '../plugins/with-options';
 import { isDebug } from './debug';
@@ -98,19 +98,15 @@ export const getHitElementByPoint = (
     return hitElement;
 };
 
-export const getHitSelectionRectangle = (board: PlaitBoard, elements: PlaitElement[], point: Point) => {
+export const getHitSelectedElements = (board: PlaitBoard, point: Point) => {
+    const elements = getSelectedElements(board);
     if (!elements.length) {
-        return null;
+        return [];
     }
-    const rectangle = getRectangleByElements(board, elements, false);
+    const rectangle = getSelectionRectangle(board, elements);
     const angle = getSelectionAngle(elements);
     const localPoint = angle ? rotatePoints(point, RectangleClient.getCenterPoint(rectangle), -angle) : point;
-    return RectangleClient.isPointInRectangle(rectangle, localPoint) ? rectangle : null;
-};
-
-export const getHitSelectedElements = (board: PlaitBoard, point: Point) => {
-    const selectedElements = getSelectedElements(board);
-    return getHitSelectionRectangle(board, selectedElements, point) ? selectedElements : [];
+    return RectangleClient.isPointInRectangle(rectangle, localPoint) ? elements : [];
 };
 
 export const cacheSelectedElements = (board: PlaitBoard, selectedElements: PlaitElement[]) => {

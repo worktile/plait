@@ -4,21 +4,18 @@ import { createG, isMainPointer } from '../utils/dom/common';
 import { Point } from '../interfaces/point';
 import { Transforms } from '../transforms';
 import { PlaitElement } from '../interfaces/element';
-import { getHitElementByPoint, getHitSelectionRectangle, getSelectedElements, isHitSelectedRectangle } from '../utils/selected-element';
+import { getHitElementByPoint, getSelectedElements, isHitSelectedRectangle } from '../utils/selected-element';
 import { PlaitNode } from '../interfaces/node';
 import { throttleRAF } from '../utils/common';
 import { cacheMovingElements, getMovingElements, isMovingElements, removeMovingElements } from '../utils/moving-element';
 import { MERGING } from '../interfaces/history';
 import {
-    getRectangleByElements,
     getBoundingRectangleByElements,
     distanceBetweenPointAndPoint,
     toHostPoint,
     toViewBoxPoint,
     hotkeys,
     getElementsInGroupByElement,
-    getRectangleByAngle,
-    getSelectionAngle,
     duplicateElements,
     drawRectangle,
     depthFirstRecursion,
@@ -44,9 +41,7 @@ export function withMoving(board: PlaitBoard) {
     let movingElements: PlaitElement[] = [];
     let snapG: SVGGElement | null = null;
     let activeElementsRectangle: RectangleClient | null = null;
-    let selectedTargetElements: PlaitElement[] | null = null;
-    let hitTargetElement: PlaitElement | undefined = undefined;
-    let isHitSelectedTarget: boolean | undefined = undefined;
+    let clearSelectionOnMove = false;
     let pendingNodesG: SVGGElement | null = null;
     let pointerId: null | number = null;
 
@@ -85,33 +80,21 @@ export function withMoving(board: PlaitBoard) {
             return;
         }
         const point = toViewBoxPoint(board, toHostPoint(board, event.x, event.y));
-        hitTargetElement = getHitElementByPoint(board, point, (el) => board.isMovable(el));
-        selectedTargetElements = getSelectedDragElements(board);
-        isHitSelectedTarget = hitTargetElement && selectedTargetElements.includes(hitTargetElement);
-        if (hitTargetElement && (isHitSelectedTarget || isHitSelectedRectangle(board, point))) {
-            startPoint = point;
-            pointerId = event.pointerId;
-            activeElements = selectedTargetElements;
-            activeElementsRectangle = getRectangleByElements(board, activeElements, true);
+        const hitTargetElement = getHitElementByPoint(board, point, (el) => board.isMovable(el));
+        const selectedElements = getSelectedElements(board);
+        const isHitSelectedTarget = hitTargetElement && selectedElements.includes(hitTargetElement);
+        clearSelectionOnMove = !!hitTargetElement && !isHitSelectedTarget && selectedElements.length > 0;
+        // Groups and related connectors travel with the selection but do not define its hit area.
+        if (isHitSelectedTarget || isHitSelectedRectangle(board, point)) {
+            activeElements = getSelectedDragElements(board);
         } else if (hitTargetElement) {
-            startPoint = point;
-            pointerId = event.pointerId;
             const relatedElements = board.getRelatedFragment([], [hitTargetElement]);
             activeElements = [...getElementsInGroupByElement(board, hitTargetElement), ...relatedElements];
-            activeElementsRectangle = getRectangleByElements(board, activeElements, true);
-        } else {
-            // 只有判定用户未击中元素之后才可以验证用户是否击中了已选元素所在的空白区域
-            // Only after it is determined that the user has not hit the element can it be verified whether the user hit the blank area where the selected element is located.
-            const targetRectangle = getHitSelectionRectangle(board, selectedTargetElements, point);
-            if (targetRectangle) {
-                startPoint = point;
-                pointerId = event.pointerId;
-                activeElements = selectedTargetElements;
-                activeElementsRectangle = targetRectangle;
-            }
         }
-        // Only expand the translation after hit testing. Alt-drag still copies the original fragment.
-        if (startPoint) {
+        if (activeElements.length) {
+            startPoint = point;
+            pointerId = event.pointerId;
+            activeElementsRectangle = getBoundingRectangleByElements(board, activeElements, true);
             movingElements = getMovingTargets(board, activeElements);
         }
         pointerDown(event);
@@ -137,11 +120,9 @@ export function withMoving(board: PlaitBoard) {
             offsetY = endPoint[1] - startPoint[1];
             const distance = distanceBetweenPointAndPoint(...endPoint, ...startPoint);
             if (distance > PRESS_AND_MOVE_BUFFER || getMovingElements(board).length > 0) {
-                if (hitTargetElement && !isHitSelectedTarget && selectedTargetElements && selectedTargetElements.length > 0) {
+                if (clearSelectionOnMove) {
                     addSelectionWithTemporaryElements(board, []);
-                    hitTargetElement = undefined;
-                    selectedTargetElements = null;
-                    isHitSelectedTarget = undefined;
+                    clearSelectionOnMove = false;
                 }
                 throttleRAF(board, 'with-moving', () => {
                     if (!activeElementsRectangle) {
@@ -152,8 +133,7 @@ export function withMoving(board: PlaitBoard) {
                         x: activeElementsRectangle.x + offsetX,
                         y: activeElementsRectangle.y + offsetY
                     };
-                    const activeRectangle = getRectangleByAngle(newRectangle, getSelectionAngle(activeElements));
-                    const ref = getSnapMovingRef(board, activeRectangle, movingElements);
+                    const ref = getSnapMovingRef(board, newRectangle, movingElements);
                     offsetX += ref.deltaX;
                     offsetY += ref.deltaY;
                     snapG = ref.snapG;
@@ -194,9 +174,7 @@ export function withMoving(board: PlaitBoard) {
             duplicateElements(board, validElements, [rectangle.x + offsetX, rectangle.y + offsetY]);
         }
         isPreventDefault = false;
-        hitTargetElement = undefined;
-        selectedTargetElements = null;
-        isHitSelectedTarget = undefined;
+        clearSelectionOnMove = false;
         if (startPoint) {
             cancelMove(board);
         }

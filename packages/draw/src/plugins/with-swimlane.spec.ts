@@ -8,6 +8,7 @@ import {
     PlaitBoard,
     PlaitElement,
     Point,
+    IS_APPLE,
     TestingBoardFixture,
     WritableClipboardOperationType,
     cacheSelectedElements,
@@ -98,7 +99,9 @@ describe('swimlane interactions', () => {
         board.pointerDown(createPointerEvent('pointerdown', ...from, undefined, undefined, options));
         board.pointerMove(createPointerEvent('pointermove', ...to, undefined, undefined, options));
         tick(16);
-        board.globalPointerUp(createPointerEvent('pointerup', ...to, undefined, undefined, options));
+        const up = createPointerEvent('pointerup', ...to, undefined, undefined, options);
+        board.pointerUp(up);
+        board.globalPointerUp(up);
     };
 
     const nudge = (shiftKey = false) => {
@@ -191,6 +194,115 @@ describe('swimlane interactions', () => {
         expect(board.children[4].points).toEqual(shape(651, 120).points);
         expect(board.children.slice(5)).toEqual([other, ownGroup, sibling]);
     }));
+
+    for (const action of ['drag', 'nudge', 'direct']) {
+        it(`moves connectors grouped with their swimlane after Ctrl+G on ${action}`, fakeAsync(() => {
+            const a = shape(200, 100),
+                b = shape(400, 200),
+                external = shape(810, 100);
+            const internal = line([200, 110], [400, 190], a.id, b.id);
+            internal.points.splice(1, 0, [320, 90]);
+            const half = line([200, 110], [370, 180], a.id);
+            const outside = line([810, 110], [380, 180], external.id);
+            const selected = [sw, internal, half, outside];
+            const board = setup([...selected, a, b, external], selected);
+            board.keyDown(new KeyboardEvent('keydown', { key: 'g', ctrlKey: !IS_APPLE, metaKey: IS_APPLE }));
+            const grouped = board.children;
+            const group = grouped[grouped.length - 1];
+            expect(group.type).toBe('group');
+            NODE_TO_G.set(group, createG());
+            ELEMENT_TO_REF.set(group, { getGenerator: () => ({ processDrawing: () => {} }) });
+            NODE_TO_CONTAINER_G.set(grouped[0], createG());
+            ELEMENT_TO_REF.set(grouped[0], { getGenerator: () => ({ recoverAutoCompleteG: () => {} }) });
+            tick();
+            if (action === 'direct') {
+                cacheSelectedElements(board, []);
+            }
+            if (action === 'nudge') {
+                nudge(true);
+            } else {
+                drag([20, 120], [30, 120]);
+            }
+            expect(getArrowLinePoints(board, board.children[1] as typeof internal)).toEqual([
+                [210, 110],
+                [330, 90],
+                [410, 190]
+            ]);
+            expect(getArrowLinePoints(board, board.children[2] as typeof half)).toEqual([
+                [210, 110],
+                [380, 180]
+            ]);
+            expect(getArrowLinePoints(board, board.children[3] as typeof outside)).toEqual([
+                [810, 110],
+                [390, 180]
+            ]);
+            expect(board.children[6]).toEqual(external);
+            board.undo();
+            expect(board.children).toEqual(grouped);
+        }));
+    }
+
+    for (const action of ['drag', 'nudge', 'swimlane only']) {
+        it(`moves the bend of an outside group only when selected with the swimlane (${action})`, fakeAsync(() => {
+            const a = shape(200, 250);
+            const b = shape(400, 260);
+            const connector = line([200, 260], [400, 250], a.id, b.id);
+            connector.points.splice(1, 0, [320, 220]);
+            const label = createGeometryElement(
+                BasicShapes.rectangle,
+                [
+                    [280, 380],
+                    [360, 400]
+                ],
+                ''
+            );
+            const board = setup([sw, a, b, connector, label], []);
+            for (const element of [connector, label]) {
+                NODE_TO_CONTAINER_G.set(element, createG());
+                ELEMENT_TO_REF.set(element, { getTextManages: () => [], getGenerator: () => ({ recoverAutoCompleteG: () => {} }) });
+            }
+            const click = (x: number, y: number, shiftKey = false) => {
+                const options = { isPrimary: true, shiftKey };
+                board.pointerDown(createPointerEvent('pointerdown', x, y, undefined, undefined, options));
+                const up = createPointerEvent('pointerup', x, y, undefined, undefined, options);
+                board.pointerUp(up);
+                board.globalPointerUp(up);
+                tick(16);
+            };
+
+            click(320, 220);
+            expect(getSelectedElements(board)).toEqual([connector]);
+            click(280, 390, true);
+            expect(getSelectedElements(board)).toEqual([connector, label]);
+            board.keyDown(new KeyboardEvent('keydown', { key: 'g', ctrlKey: !IS_APPLE, metaKey: IS_APPLE }));
+            const group = board.children[5];
+            expect(group.type).toBe('group');
+            NODE_TO_G.set(group, createG());
+            ELEMENT_TO_REF.set(group, { getGenerator: () => ({ processDrawing: () => {} }) });
+            tick(16);
+            const selectGroup = action !== 'swimlane only';
+            click(20, 120, selectGroup);
+            const before = board.children;
+            expect(getSelectedElements(board)).toEqual(selectGroup ? [sw, before[3], before[4]] : [sw]);
+            if (action === 'drag') {
+                drag([20, 120], [30, 120]);
+            } else {
+                nudge(true);
+            }
+            const after = board.children;
+            expect(after[0].points![0]).toEqual([10, 0]);
+            expect(after[4].points![0]).toEqual([selectGroup ? 290 : 280, 380]);
+            expect(getArrowLinePoints(board, after[3] as typeof connector)).toEqual([
+                [210, 260],
+                [selectGroup ? 330 : 320, 220],
+                [410, 250]
+            ]);
+            board.undo();
+            expect(board.children).toEqual(before);
+            board.redo();
+            expect(board.children).toEqual(after);
+        }));
+    }
 
     it('moves grouped free ends outside the body but preserves a stationary external binding', fakeAsync(() => {
         const group = { id: 'group', type: 'group' };
@@ -484,6 +596,70 @@ describe('swimlane interactions', () => {
         expect(getHitSelectedElements(board, [460, -10])).toEqual([]);
     });
 
+    it('only drags a rotated group from inside its visible selection', fakeAsync(() => {
+        const group = { id: 'group', type: 'group' };
+        const inner = shape(300, 150);
+        sw.angle = Math.PI / 4;
+        inner.angle = (3 * Math.PI) / 4;
+        inner.groupId = sw.groupId = group.id;
+        const children = [sw, inner, group];
+        const board = setup(children, [sw, inner]);
+        expect(getHitSelectedElements(board, [460, -10])).toEqual([]);
+        drag([460, -10], [510, 30]);
+        expect(board.children).toEqual(children);
+        expect(board.history.undos.length).toBe(0);
+
+        cacheSelectedElements(board, [sw, inner]);
+        drag([460, 310], [510, 350]);
+        expect(board.children[0].points![0]).toEqual([50, 40]);
+        expect(board.children[1].points).toEqual(shape(350, 190).points);
+        expect(board.history.undos.length).toBe(1);
+        board.undo();
+        expect(board.children).toEqual(children);
+    }));
+
+    it('keeps a related connector out of the hit area but moves its bends from the selection gap', fakeAsync(() => {
+        const a = shape(200, 50);
+        const b = shape(400, 250);
+        a.angle = Math.PI / 4;
+        b.angle = (3 * Math.PI) / 4;
+        const connector = line([200, 60], [400, 240], a.id, b.id);
+        connector.points.splice(1, 0, [450, 50]);
+        const children = [a, b, connector];
+        const board = setup(children, [a, b]);
+        expect(board.getRelatedFragment([])).toEqual([connector]);
+        drag([390, 80], [440, 120]);
+        expect(board.children).toEqual(children);
+        cacheSelectedElements(board, [a, b]);
+        drag([300, 150], [350, 190]);
+        expect(board.children[0].points).toEqual(shape(250, 90).points);
+        expect(board.children[1].points).toEqual(shape(450, 290).points);
+        expect(board.children[2].points![1]).toEqual([500, 90]);
+        expect(board.history.undos.length).toBe(1);
+        board.undo();
+        expect(board.children).toEqual(children);
+    }));
+
+    it('keeps nested groups and only explicit members in the rotated clipboard fragment', () => {
+        const outer = { id: 'outer', type: 'group' };
+        const group = { id: 'group', type: 'group', groupId: outer.id };
+        const inner = { ...shape(300, 150), groupId: group.id, angle: (3 * Math.PI) / 4 };
+        const sibling = { ...shape(320, 170), groupId: outer.id, angle: Math.PI / 4 };
+        sw.angle = Math.PI / 4;
+        sw.groupId = group.id;
+        const selected = [inner, sw, sibling];
+        const content = shape(350, 200);
+        const board = setup([...selected, content, group, outer], selected);
+        expect(getSelectedTargetElements(board)).toContain(content);
+        const bounds = getBoundingRectangleByElements(board, selected, false);
+        const fragment = board.buildFragment(null, bounds, WritableClipboardOperationType.copy)!;
+        expect(fragment.elements.map((element) => element.id).sort()).toEqual(
+            [...selected, group, outer].map((element) => element.id).sort()
+        );
+        expect(fragment.elements[1].points[0][0]).toBeCloseTo(-bounds.x);
+        expect(fragment.elements[1].points[0][1]).toBeCloseTo(-bounds.y);
+    });
+
     it('uses the visible outline for a 45 degree selection with perpendicular elements', () => {
         const inner = shape(300, 150);
         sw.angle = Math.PI / 4;
@@ -501,6 +677,12 @@ describe('swimlane interactions', () => {
         const board = setup([inner, sw, group]);
         expect(getBoundingRectangleByElements(board, [group], false)).toEqual({ x: 0, y: 0, width: 600, height: 300 });
         expect(PlaitBoard.getRectangle(board)).toEqual({ x: 0, y: 0, width: 600, height: 300 });
+        sw.angle = inner.angle;
+        const bounds = getBoundingRectangleByElements(board, [group], false);
+        expect(bounds.x).toBeCloseTo(150);
+        expect(bounds.y).toBeCloseTo(-150);
+        expect(bounds.width).toBeCloseTo(300);
+        expect(bounds.height).toBeCloseTo(600);
     });
 
     for (const shapeFirst of [true, false]) {
@@ -511,6 +693,49 @@ describe('swimlane interactions', () => {
             const children = shapeFirst ? [inner, sw] : [sw, inner];
             return setup(children, children);
         };
+
+        for (const corner of [true, false]) {
+            it(`keeps image size on ${corner ? 'corner' : 'edge'} resize with a rotated image ${order} the swimlane`, fakeAsync(() => {
+                const group = { id: 'group', type: 'group' };
+                sw.groupId = group.id;
+                const image: PlaitElement = {
+                    id: 'image',
+                    type: 'image',
+                    url: 'image.png',
+                    groupId: group.id,
+                    angle: Math.PI / 2,
+                    points: [
+                        [170, 80],
+                        [230, 120]
+                    ]
+                };
+                const selected = shapeFirst ? [image, sw] : [sw, image];
+                const board = setup([...selected, group], selected);
+                drag(corner ? [600, 300] : [600, 150], corner ? [900, 450] : [900, 150]);
+                const points = board.children[shapeFirst ? 0 : 1].points!;
+                const lane = board.children[shapeFirst ? 1 : 0];
+                expect(lane.points![1][0]).toBeCloseTo(900);
+                expect(lane.points![1][1]).toBeCloseTo(corner ? 450 : 300);
+                expect(points[0][0]).toBeCloseTo(270);
+                expect(points[1][0]).toBeCloseTo(330);
+                expect(points[0][1]).toBeCloseTo(corner ? 130 : 80);
+                expect(points[1][1]).toBeCloseTo(corner ? 170 : 120);
+            }));
+        }
+
+        it(`uses the same Shift corner scale with the rotated shape ${order} the swimlane`, fakeAsync(() => {
+            const board = setupMixedSelection();
+            board.pointerDown(createPointerEvent('pointerdown', 600, 300));
+            for (const y of [300, 150]) {
+                board.pointerMove(createPointerEvent('pointermove', 900, y, undefined, undefined, { isPrimary: true, shiftKey: true }));
+                tick(16);
+                const lane = board.children[shapeFirst ? 1 : 0];
+                expect(lane.points![1][0]).toBeCloseTo(900);
+                expect(lane.points![1][1]).toBeCloseTo(450);
+                expect(board.children[shapeFirst ? 0 : 1].points![0][0]).toBeCloseTo(285);
+            }
+            board.globalPointerUp(createPointerEvent('pointerup', 900, 150));
+        }));
 
         it(`exports the full drawing with the rotated shape ${order} the swimlane`, async () => {
             const board = setupMixedSelection();
@@ -569,6 +794,44 @@ describe('swimlane interactions', () => {
             check(20 / 42);
         }));
     }
+
+    it('moves a fixed-size image in the rotated selection frame', fakeAsync(() => {
+        sw.angle = Math.PI / 2;
+        const image: PlaitElement = {
+            id: 'image',
+            type: 'image',
+            url: 'image.png',
+            angle: sw.angle,
+            points: [
+                [270, 130],
+                [330, 170]
+            ]
+        };
+        const board = setup([sw, image], [sw, image]);
+        drag([150, 450], [150, 750]);
+        const points = board.children[1].points!;
+        expect(points[0][0]).toBeCloseTo(270);
+        expect(points[0][1]).toBeCloseTo(280);
+        expect(points[1][0]).toBeCloseTo(330);
+        expect(points[1][1]).toBeCloseTo(320);
+    }));
+
+    it('keeps the local Shift axis for a single rotated rectangle', fakeAsync(() => {
+        const rect = createGeometryElement(
+            BasicShapes.rectangle,
+            [
+                [0, 0],
+                [600, 300]
+            ],
+            ''
+        );
+        rect.angle = Math.PI / 2;
+        const board = setup([rect], [rect]);
+        drag([150, 450], [300, 750], { shiftKey: true });
+        const [start, end] = board.children[0].points!;
+        expect(end[0] - start[0]).toBeCloseTo(900);
+        expect(end[1] - start[1]).toBeCloseTo(450);
+    }));
 
     it('resizes a rotated group along its local axes', fakeAsync(() => {
         const inner = shape(300, 150);

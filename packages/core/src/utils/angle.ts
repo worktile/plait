@@ -1,6 +1,6 @@
 import { PlaitBoard, PlaitElement, Point, RectangleClient } from '../interfaces';
 import { Transforms } from '../transforms';
-import { getRectangleByElements } from './element';
+import { getSelectionRectangle } from './element';
 import { approximately, rotate } from './math';
 import { toActiveRectangleFromViewBoxRectangle } from './to-point';
 
@@ -18,13 +18,14 @@ export const rotatePoints = <T>(points: T, centerPoint: Point, angle?: number): 
 };
 
 export const getSelectionAngle = (elements: PlaitElement[]) => {
-    let angle = elements[0]?.angle || 0;
-    elements.forEach((item) => {
-        if (item.angle !== angle && !approximately(((item.angle || 0) % (Math.PI / 2)) - (angle % (Math.PI / 2)), 0)) {
-            angle = 0;
-        }
-    });
-    return angle;
+    const angle = elements[0]?.angle || 0;
+    if (!angle || hasSameAngle(elements)) {
+        return angle;
+    }
+    // Perpendicular members share one frame. Its scale axes must not depend on layer order.
+    const quarterTurn = Math.PI / 2;
+    const sharedAngle = angle % quarterTurn;
+    return elements.every((item) => approximately((item.angle || 0) % quarterTurn, sharedAngle)) ? sharedAngle : 0;
 };
 
 export const hasSameAngle = (elements: PlaitElement[]) => {
@@ -135,7 +136,7 @@ export function radiansToDegrees(r: number): number {
 }
 
 export function rotateElements(board: PlaitBoard, elements: PlaitElement[], angle: number) {
-    const selectionRectangle = getRectangleByElements(board, elements, false);
+    const selectionRectangle = getSelectionRectangle(board, elements);
     const selectionCenterPoint = RectangleClient.getCenterPoint(selectionRectangle);
     elements.forEach((item) => {
         const originAngle = item.angle;

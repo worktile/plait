@@ -11,7 +11,7 @@ import {
     WithSelectionPluginOptions
 } from '../interfaces';
 import { setDragging } from './dnd';
-import { getRectangleByElements } from './element';
+import { getSelectionRectangle } from './element';
 import { BOARD_TO_IS_SELECTION_MOVING, BOARD_TO_TEMPORARY_ELEMENTS } from './weak-maps';
 import { drawRectangle } from './drawing/rectangle';
 import { cacheSelectedElements, getSelectedElements } from './selected-element';
@@ -70,7 +70,7 @@ export function deleteTemporaryElements(board: PlaitBoard) {
 
 export function drawSelectionRectangleG(board: PlaitBoard) {
     const elements = getSelectedElements(board);
-    const rectangle = getRectangleByElements(board, elements, false);
+    const rectangle = getSelectionRectangle(board, elements);
     const activeRectangle = toActiveRectangleFromViewBoxRectangle(board, rectangle);
     if (activeRectangle.width > 0 && activeRectangle.height > 0 && elements.length > 1) {
         const selectionRectangleG = drawRectangle(board, RectangleClient.inflate(activeRectangle, ACTIVE_STROKE_WIDTH), {
