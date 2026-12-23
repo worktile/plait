@@ -1,5 +1,15 @@
 # @plait/draw
 
+## 0.94.3
+
+### Patch Changes
+
+-   [#1180](https://github.com/worktile/plait/pull/1180) [`7cd8715630af46c23bbf843eb4a7a7322183b7ee`](https://github.com/worktile/plait/commit/7cd8715630af46c23bbf843eb4a7a7322183b7ee) Thanks [@Xwatson](https://github.com/Xwatson)! - Move shapes and internal connectors with their swimlane during drags and keyboard nudges. Resize swimlanes together with grouped or multi-selected shapes.
+
+    Use board coordinates for exports and viewport fitting. Match pointer hits to the visible rotated selection.
+
+-   [#1179](https://github.com/worktile/plait/pull/1179) [`988e432392d68d3e5ad768863a845dd33ea7f033`](https://github.com/worktile/plait/commit/988e432392d68d3e5ad768863a845dd33ea7f033) Thanks [@Xwatson](https://github.com/Xwatson)! - Support inserting and deleting individual swimlane lanes with content shifting, incident line cleanup, group preservation, and element map sync before line updates.
+
 ## 0.94.2
 
 ## 0.94.1

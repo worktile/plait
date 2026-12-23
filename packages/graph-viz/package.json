@@ -1,6 +1,6 @@
 {
     "name": "@plait/graph-viz",
-    "version": "0.94.2",
+    "version": "0.94.3",
     "peerDependencies": {
         "graphology": "^0.25.4",
         "graphology-layout": "^0.6.1",

@@ -1,5 +1,11 @@
 # @plait/common
 
+## 0.94.3
+
+### Patch Changes
+
+-   [#1179](https://github.com/worktile/plait/pull/1179) [`988e432392d68d3e5ad768863a845dd33ea7f033`](https://github.com/worktile/plait/commit/988e432392d68d3e5ad768863a845dd33ea7f033) Thanks [@Xwatson](https://github.com/Xwatson)! - Support inserting and deleting individual swimlane lanes with content shifting, incident line cleanup, group preservation, and element map sync before line updates.
+
 ## 0.94.2
 
 ### Patch Changes

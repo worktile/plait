@@ -1,5 +1,11 @@
 # @plait/graph-viz
 
+## 0.94.3
+
+### Patch Changes
+
+-   [#1178](https://github.com/worktile/plait/pull/1178) [`497216be7ec67428d8da00fcabb1e6b5a9959db8`](https://github.com/worktile/plait/commit/497216be7ec67428d8da00fcabb1e6b5a9959db8) Thanks [@Xwatson](https://github.com/Xwatson)! - Add opt-in large graph layout and SVG viewport rendering. Preserve the fitted zoom when zooming out below the manual minimum and dispose renderers on board teardown.
+
 ## 0.94.2
 
 ### Patch Changes
