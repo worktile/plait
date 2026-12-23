@@ -2,7 +2,7 @@ import { SCROLL_BAR_WIDTH } from '../constants';
 import { MAX_ZOOM, MIN_ZOOM } from '../constants/zoom';
 import { PlaitBoard, Point, RectangleClient } from '../interfaces';
 import { BoardTransforms } from '../transforms/board';
-import { getRectangleByElements } from './element';
+import { getBoardRectangle } from './element';
 import { approximately } from './math';
 import { getViewBox, toHostPointFromViewBoxPoint, toViewBoxPoint } from './to-point';
 import { BOARD_TO_VIEWPORT_ORIGINATION } from './weak-maps';
@@ -32,7 +32,7 @@ export function getViewportContainerRect(board: PlaitBoard) {
 }
 
 export function getElementHostBBox(board: PlaitBoard, zoom: number): ElementHostBBox {
-    const childrenRect = getRectangleByElements(board, board.children, true);
+    const childrenRect = getBoardRectangle(board);
     let left: number;
     let right: number;
     let top: number;
@@ -139,8 +139,7 @@ export function calcNewViewBox(board: PlaitBoard, zoom: number) {
 }
 
 export function getViewBoxCenterPoint(board: PlaitBoard) {
-    const childrenRectangle = getRectangleByElements(board, board.children, true);
-    return [childrenRectangle.x + childrenRectangle.width / 2, childrenRectangle.y + childrenRectangle.height / 2] as Point;
+    return RectangleClient.getCenterPoint(getBoardRectangle(board));
 }
 
 export function setSVGViewBox(board: PlaitBoard, viewBox: number[]) {

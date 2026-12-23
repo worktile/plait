@@ -1,7 +1,7 @@
-import { idCreator, PlaitBoard, Point, RectangleClient } from '@plait/core';
+import { idCreator, isAxisChangedByAngle, PlaitBoard, Point, RectangleClient } from '@plait/core';
 import { PlaitBaseTable, PlaitTable, PlaitTableBoard, PlaitTableCell, PlaitTableCellWithPoints } from '../interfaces/table';
 import { getTextManage } from '../generators/text.generator';
-import { Alignment } from '@plait/common';
+import { Alignment, normalizeShapePoints } from '@plait/common';
 import { TEXT_DEFAULT_HEIGHT } from '@plait/text-plugins';
 import { getSelectedCells, getSelectedTableElements, isSingleSelectTable } from './table-selected';
 import { BaseEditor } from 'slate';
@@ -114,6 +114,56 @@ export function editCell(board: PlaitBoard, cell: PlaitTableCell) {
 
 export function getTextManageByCell(board: PlaitBoard, cell: PlaitTableCell) {
     return getTextManage(board, undefined, cell);
+}
+
+export const MIN_CELL_SIZE = 20;
+
+// Constrain the whole selection before transforming it so that the fixed corner and relative positions stay aligned.
+export function constrainTableZoom(tables: PlaitBaseTable[], zoom: { xZoom: number; yZoom: number }, angle: number, uniform: boolean) {
+    let minX = 0;
+    let minY = 0;
+    const minimumScale = (sizes: number[]) => {
+        const smallest = Math.min(...sizes);
+        return smallest > MIN_CELL_SIZE ? MIN_CELL_SIZE / smallest : 1;
+    };
+    for (const table of tables) {
+        const { width, height } = RectangleClient.getRectangleByPoints(table.points);
+        const widths = calculateCellsSize(table.columns, width, table.columns.length, true);
+        const heights = calculateCellsSize(table.rows, height, table.rows.length, false);
+        const swap = isAxisChangedByAngle((table.angle || 0) - angle);
+        minX = Math.max(minX, minimumScale(swap ? heights : widths));
+        minY = Math.max(minY, minimumScale(swap ? widths : heights));
+    }
+    if (uniform) {
+        minX = minY = Math.max(minX, minY);
+    }
+    const clamp = (value: number, min: number) => (value < -1 ? Math.min(value, -1 - min) : Math.max(value, min - 1));
+    return { xZoom: clamp(zoom.xZoom, minX), yZoom: clamp(zoom.yZoom, minY) };
+}
+
+function scaleRowsOrColumns(
+    data: { id: string; width?: number; height?: number }[],
+    from: number,
+    to: number,
+    dimension: 'height' | 'width'
+) {
+    if (!from || from === to) {
+        return data;
+    }
+    return data.map((item) => {
+        const size = item[dimension];
+        return size ? { ...item, [dimension]: size * (to / from) } : item;
+    });
+}
+
+export function resizeTable(table: PlaitBaseTable, points: Point[]) {
+    const origin = RectangleClient.getRectangleByPoints(table.points);
+    const target = RectangleClient.getRectangleByPoints(points);
+    return {
+        points: normalizeShapePoints(points as [Point, Point]),
+        columns: scaleRowsOrColumns(table.columns, origin.width, target.width, 'width'),
+        rows: scaleRowsOrColumns(table.rows, origin.height, target.height, 'height')
+    };
 }
 
 export type ResizeEdge = 'start' | 'end';

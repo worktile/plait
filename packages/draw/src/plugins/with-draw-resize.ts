@@ -3,14 +3,12 @@ import {
     ResizeState,
     WithResizeOptions,
     drawHandle,
-    getFirstTextManage,
     getIndexByResizeHandle,
     getResizeHandlePointByIndex,
     getSymmetricHandleIndex,
     isCornerHandle,
     withResize,
-    resetPointsAfterResize,
-    normalizeShapePoints
+    resetPointsAfterResize
 } from '@plait/common';
 import {
     PlaitBoard,
@@ -18,7 +16,7 @@ import {
     RectangleClient,
     Transforms,
     createG,
-    getRectangleByElements,
+    getSelectionRectangle,
     getSelectedElements,
     isSelectionMoving,
     getSelectionAngle,
@@ -30,14 +28,13 @@ import {
     drawRectangle,
     ACTIVE_STROKE_WIDTH,
     SELECTION_BORDER_COLOR,
-    Path,
     toActiveRectangleFromViewBoxRectangle
 } from '@plait/core';
 import { PlaitDrawElement } from '../interfaces';
 import { DrawTransforms } from '../transforms';
 import { getHitRectangleResizeHandleRef } from '../utils/position/geometry';
 import { getSnapResizingRefOptions, getSnapResizingRef } from '../utils/snap-resizing';
-import { isGeometryIncludeText, isSingleSelectLine, isSingleSelectSwimlane } from '../utils';
+import { isSingleSelectLine, isSingleSelectSwimlane, resizeTable } from '../utils';
 
 const debugKey = 'debug:plait:resize-for-rotation';
 const debugGenerator = createDebugGenerator(debugKey);
@@ -74,7 +71,7 @@ export function withDrawResize(board: PlaitBoard) {
         canResize,
         hitTest: (point: Point) => {
             const elements = getSelectedElements(board) as PlaitDrawElement[];
-            const boundingRectangle = getRectangleByElements(board, elements, false);
+            const boundingRectangle = getSelectionRectangle(board, elements);
             const angle = getSelectionAngle(elements);
             const handleRef = getHitRectangleResizeHandleRef(board, boundingRectangle, point, angle);
             if (handleRef) {
@@ -157,37 +154,24 @@ export function withDrawResize(board: PlaitBoard) {
 
             resizeRef.element.forEach((target) => {
                 const path = PlaitBoard.findPath(board, target);
-                let points;
+                const localPoints = bulkRotationRef ? rotatedDataPoints(target.points, centerPoint, -angle) : target.points;
+                const relativeAngle = (target.angle || 0) - angle;
+                let points = isAxisChangedByAngle(relativeAngle)
+                    ? getResizePointsByOtherwiseAxis(board, localPoints, originPoint, resizeSnapRef.xZoom, resizeSnapRef.yZoom)
+                    : localPoints.map((p) => movePointByZoomAndOriginPoint(p, originPoint, resizeSnapRef.xZoom, resizeSnapRef.yZoom));
                 if (bulkRotationRef) {
-                    const reversedPoints = rotatedDataPoints(target.points, centerPoint, -bulkRotationRef.angle);
-                    points = reversedPoints.map((p: Point) => {
-                        return movePointByZoomAndOriginPoint(p, originPoint, resizeSnapRef.xZoom, resizeSnapRef.yZoom);
-                    }) as [Point, Point];
                     const adjustTargetPoints = points.map((p) => [
                         p[0] + bulkRotationRef!.offsetX,
                         p[1] + bulkRotationRef!.offsetY
                     ]) as Point[];
-                    points = rotatedDataPoints(adjustTargetPoints, bulkRotationRef.newCenterPoint, bulkRotationRef.angle) as [Point, Point];
-                } else {
-                    if (hasValidAngle(target)) {
-                        needCustomActiveRectangle = true;
-                    }
-                    if (hasValidAngle(target) && isAxisChangedByAngle(target.angle!)) {
-                        points = getResizePointsByOtherwiseAxis(
-                            board,
-                            target.points,
-                            originPoint,
-                            resizeSnapRef.xZoom,
-                            resizeSnapRef.yZoom
-                        );
-                    } else {
-                        points = target.points.map((p) => {
-                            return movePointByZoomAndOriginPoint(p, originPoint, resizeSnapRef.xZoom, resizeSnapRef.yZoom);
-                        });
-                    }
+                    points = rotatedDataPoints(adjustTargetPoints, bulkRotationRef.newCenterPoint, angle);
+                } else if (hasValidAngle(target)) {
+                    needCustomActiveRectangle = true;
                 }
 
-                if (PlaitDrawElement.isGeometry(target)) {
+                if (PlaitDrawElement.isElementByTable(target)) {
+                    Transforms.setNode(board, resizeTable(target, points), path);
+                } else if (PlaitDrawElement.isGeometry(target)) {
                     DrawTransforms.resizeGeometry(board, points as [Point, Point], path);
                 } else if (
                     PlaitDrawElement.isLine(target) ||
@@ -201,13 +185,7 @@ export function withDrawResize(board: PlaitBoard) {
                     } else {
                         // The image element does not follow the resize, but moves based on the center point.
                         const targetRectangle = RectangleClient.getRectangleByPoints(target.points);
-                        const centerPoint = RectangleClient.getCenterPoint(targetRectangle);
-                        const newCenterPoint = movePointByZoomAndOriginPoint(
-                            centerPoint,
-                            originPoint,
-                            resizeSnapRef.xZoom,
-                            resizeSnapRef.yZoom
-                        );
+                        const newCenterPoint = RectangleClient.getCenterPointByPoints(points);
                         const newTargetRectangle = RectangleClient.getRectangleByCenterPoint(
                             newCenterPoint,
                             targetRectangle.width,
@@ -307,7 +285,7 @@ export const getResizeZoom = (
             }
         }
     }
-    return { xZoom, yZoom };
+    return { xZoom: Number.isFinite(xZoom) ? xZoom : 0, yZoom: Number.isFinite(yZoom) ? yZoom : 0 };
 };
 
 export const movePointByZoomAndOriginPoint = (p: Point, resizeOriginPoint: Point, xZoom: number, yZoom: number) => {
@@ -346,7 +324,7 @@ export const generatorResizeHandles = (board: PlaitBoard, resizeActivePoints?: P
     const elements = getSelectedElements(board) as PlaitDrawElement[];
     const boundingRectangle = needCustomActiveRectangle
         ? RectangleClient.getRectangleByPoints(resizeActivePoints!)
-        : getRectangleByElements(board, elements, false);
+        : getSelectionRectangle(board, elements);
     const boundingActiveRectangle = toActiveRectangleFromViewBoxRectangle(board, boundingRectangle);
     let corners = RectangleClient.getCornerPoints(boundingActiveRectangle);
     const angle = getSelectionAngle(elements);

@@ -10,19 +10,18 @@ import { throttleRAF } from '../utils/common';
 import { cacheMovingElements, getMovingElements, isMovingElements, removeMovingElements } from '../utils/moving-element';
 import { MERGING } from '../interfaces/history';
 import {
-    getRectangleByElements,
+    getBoundingRectangleByElements,
     distanceBetweenPointAndPoint,
     toHostPoint,
     toViewBoxPoint,
     hotkeys,
     getElementsInGroupByElement,
-    getRectangleByAngle,
-    getSelectionAngle,
     duplicateElements,
     drawRectangle,
     depthFirstRecursion,
     getAngleByElement,
     setAngleForG,
+    uniqueById,
     NODE_TO_INDEX
 } from '../utils';
 import { getSnapMovingRef } from '../utils/snap/snap-moving';
@@ -39,11 +38,10 @@ export function withMoving(board: PlaitBoard) {
     let isPreventDefault = false;
     let startPoint: Point | null;
     let activeElements: PlaitElement[] = [];
+    let movingElements: PlaitElement[] = [];
     let snapG: SVGGElement | null = null;
     let activeElementsRectangle: RectangleClient | null = null;
-    let selectedTargetElements: PlaitElement[] | null = null;
-    let hitTargetElement: PlaitElement | undefined = undefined;
-    let isHitSelectedTarget: boolean | undefined = undefined;
+    let clearSelectionOnMove = false;
     let pendingNodesG: SVGGElement | null = null;
     let pointerId: null | number = null;
 
@@ -67,7 +65,7 @@ export function withMoving(board: PlaitBoard) {
         if (!PlaitBoard.isReadonly(board)) {
             if (pendingNodesG && startPoint && activeElements.length && !PlaitBoard.hasBeenTextEditing(board)) {
                 event.preventDefault();
-                const currentElements = updatePoints(board, activeElements, offsetX, offsetY);
+                const currentElements = updatePoints(board, movingElements, offsetX, offsetY);
                 PlaitBoard.getBoardContainer(board).classList.add('element-moving');
                 cacheMovingElements(board, currentElements as PlaitElement[]);
             }
@@ -82,31 +80,22 @@ export function withMoving(board: PlaitBoard) {
             return;
         }
         const point = toViewBoxPoint(board, toHostPoint(board, event.x, event.y));
-        hitTargetElement = getHitElementByPoint(board, point, (el) => board.isMovable(el));
-        selectedTargetElements = getSelectedTargetElements(board);
-        isHitSelectedTarget = hitTargetElement && selectedTargetElements.includes(hitTargetElement);
-        if (hitTargetElement && (isHitSelectedTarget || isHitSelectedRectangle(board, point))) {
-            startPoint = point;
-            pointerId = event.pointerId;
-            activeElements = selectedTargetElements;
-            activeElementsRectangle = getRectangleByElements(board, activeElements, true);
+        const hitTargetElement = getHitElementByPoint(board, point, (el) => board.isMovable(el));
+        const selectedElements = getSelectedElements(board);
+        const isHitSelectedTarget = hitTargetElement && selectedElements.includes(hitTargetElement);
+        clearSelectionOnMove = !!hitTargetElement && !isHitSelectedTarget && selectedElements.length > 0;
+        // Groups and related connectors travel with the selection but do not define its hit area.
+        if (isHitSelectedTarget || isHitSelectedRectangle(board, point)) {
+            activeElements = getSelectedDragElements(board);
         } else if (hitTargetElement) {
-            startPoint = point;
-            pointerId = event.pointerId;
             const relatedElements = board.getRelatedFragment([], [hitTargetElement]);
             activeElements = [...getElementsInGroupByElement(board, hitTargetElement), ...relatedElements];
-            activeElementsRectangle = getRectangleByElements(board, activeElements, true);
-        } else {
-            // 只有判定用户未击中元素之后才可以验证用户是否击中了已选元素所在的空白区域
-            // Only after it is determined that the user has not hit the element can it be verified whether the user hit the blank area where the selected element is located.
-            const targetRectangle = selectedTargetElements.length > 0 && getRectangleByElements(board, selectedTargetElements, false);
-            const isHitInTargetRectangle = targetRectangle && RectangleClient.isPointInRectangle(targetRectangle, point);
-            if (isHitInTargetRectangle) {
-                startPoint = point;
-                pointerId = event.pointerId;
-                activeElements = selectedTargetElements;
-                activeElementsRectangle = targetRectangle;
-            }
+        }
+        if (activeElements.length) {
+            startPoint = point;
+            pointerId = event.pointerId;
+            activeElementsRectangle = getBoundingRectangleByElements(board, activeElements, true);
+            movingElements = getMovingTargets(board, activeElements);
         }
         pointerDown(event);
     };
@@ -131,11 +120,9 @@ export function withMoving(board: PlaitBoard) {
             offsetY = endPoint[1] - startPoint[1];
             const distance = distanceBetweenPointAndPoint(...endPoint, ...startPoint);
             if (distance > PRESS_AND_MOVE_BUFFER || getMovingElements(board).length > 0) {
-                if (hitTargetElement && !isHitSelectedTarget && selectedTargetElements && selectedTargetElements.length > 0) {
+                if (clearSelectionOnMove) {
                     addSelectionWithTemporaryElements(board, []);
-                    hitTargetElement = undefined;
-                    selectedTargetElements = null;
-                    isHitSelectedTarget = undefined;
+                    clearSelectionOnMove = false;
                 }
                 throttleRAF(board, 'with-moving', () => {
                     if (!activeElementsRectangle) {
@@ -146,8 +133,7 @@ export function withMoving(board: PlaitBoard) {
                         x: activeElementsRectangle.x + offsetX,
                         y: activeElementsRectangle.y + offsetY
                     };
-                    const activeRectangle = getRectangleByAngle(newRectangle, getSelectionAngle(activeElements));
-                    const ref = getSnapMovingRef(board, activeRectangle, activeElements);
+                    const ref = getSnapMovingRef(board, newRectangle, movingElements);
                     offsetX += ref.deltaX;
                     offsetY += ref.deltaY;
                     snapG = ref.snapG;
@@ -157,7 +143,7 @@ export function withMoving(board: PlaitBoard) {
                         pendingNodesG = drawPendingNodesG(board, activeElements, offsetX, offsetY);
                         pendingNodesG && PlaitBoard.getElementTopHost(board).append(pendingNodesG);
                     } else {
-                        const currentElements = updatePoints(board, activeElements, offsetX, offsetY);
+                        const currentElements = updatePoints(board, movingElements, offsetX, offsetY);
                         PlaitBoard.getBoardContainer(board).classList.add('element-moving');
                         cacheMovingElements(board, currentElements as PlaitElement[]);
                     }
@@ -184,13 +170,11 @@ export function withMoving(board: PlaitBoard) {
     board.globalPointerUp = (event) => {
         if (event.altKey && activeElements.length) {
             const validElements = getValidElements(board, activeElements);
-            const rectangle = getRectangleByElements(board, validElements, false);
+            const rectangle = getBoundingRectangleByElements(board, validElements, false);
             duplicateElements(board, validElements, [rectangle.x + offsetX, rectangle.y + offsetY]);
         }
         isPreventDefault = false;
-        hitTargetElement = undefined;
-        selectedTargetElements = null;
-        isHitSelectedTarget = undefined;
+        clearSelectionOnMove = false;
         if (startPoint) {
             cancelMove(board);
         }
@@ -206,6 +190,7 @@ export function withMoving(board: PlaitBoard) {
         offsetX = 0;
         offsetY = 0;
         activeElements = [];
+        movingElements = [];
         if (isMovingElements(board)) {
             removeMovingElements(board);
         }
@@ -258,7 +243,16 @@ export function withArrowMoving(board: PlaitBoard) {
     return board;
 }
 
+function getMovingTargets(board: PlaitBoard, elements: PlaitElement[]): PlaitElement[] {
+    const related = board.getRelatedMovingElements(elements);
+    return uniqueById([...elements, ...related]);
+}
+
 export function getSelectedTargetElements(board: PlaitBoard) {
+    return getMovingTargets(board, getSelectedDragElements(board));
+}
+
+function getSelectedDragElements(board: PlaitBoard) {
     const selectedElements = getSelectedElements(board);
     const movableElements = board.children.filter((item) => board.isMovable(item));
     const targetElements = selectedElements.filter((element) => {

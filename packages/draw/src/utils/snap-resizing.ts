@@ -15,7 +15,7 @@ import {
     createG,
     getSelectionAngle,
     getRectangleByAngle,
-    getRectangleByElements,
+    getSelectionRectangle,
     SnapDelta,
     SnapRef,
     getSnapRectangles,
@@ -25,6 +25,7 @@ import {
     getTripleAxis,
     getMinPointDelta
 } from '@plait/core';
+import { constrainTableZoom } from './table';
 import { getResizeZoom, movePointByZoomAndOriginPoint } from '../plugins/with-draw-resize';
 import { PlaitCustomGeometry, PlaitDrawElement } from '../interfaces';
 
@@ -70,7 +71,7 @@ export function getSnapResizingRefOptions(
     let resizeOriginPoint: Point[] = [];
     if (Array.isArray(resizeRef.element)) {
         activeElements = resizeRef.element;
-        const rectangle = getRectangleByElements(board, resizeRef.element, false);
+        const rectangle = getSelectionRectangle(board, resizeRef.element);
         resizeOriginPoint = RectangleClient.getPoints(rectangle);
     } else {
         activeElements = [resizeRef.element];
@@ -104,7 +105,7 @@ export function getSnapResizingRef(board: PlaitBoard, activeElements: PlaitEleme
         snapLineDelta = getSnapPointDelta(snapRectangles, resizeSnapOptions);
     }
     const angle = getSelectionAngle(activeElements);
-    const activePointAndZoom = getActivePointAndZoom(snapLineDelta, resizeSnapOptions, angle);
+    const activePointAndZoom = getActivePointAndZoom(snapLineDelta, resizeSnapOptions, angle, activeElements);
     const isometricLinesG = drawIsometricSnapLines(board, activePointAndZoom.activePoints, snapRectangles, resizeSnapOptions, angle);
     const pointLinesG = drawResizingPointSnapLines(board, activePointAndZoom.activePoints, snapRectangles, resizeSnapOptions, angle);
     snapG.append(isometricLinesG, pointLinesG);
@@ -149,7 +150,12 @@ function getSnapPointDelta(snapRectangles: RectangleClient[], resizeSnapOptions:
     return pointLineDelta;
 }
 
-function getActivePointAndZoom(resizeSnapDelta: SnapDelta, resizeSnapOptions: ResizeSnapOptions, angle: number) {
+function getActivePointAndZoom(
+    resizeSnapDelta: SnapDelta,
+    resizeSnapOptions: ResizeSnapOptions,
+    angle: number,
+    activeElements: PlaitElement[]
+) {
     const { deltaX, deltaY } = resizeSnapDelta;
     const { resizePoints, isCreate } = resizeSnapOptions;
     const newResizePoints: [Point, Point] = [resizePoints[0], [resizePoints[1][0] + deltaX, resizePoints[1][1] + deltaY]];
@@ -159,8 +165,8 @@ function getActivePointAndZoom(resizeSnapDelta: SnapDelta, resizeSnapOptions: Re
     if (!isCreate) {
         const { originPoint, handlePoint, isFromCorner, isAspectRatio, resizeOriginPoint } = resizeSnapOptions;
         const resizeZoom = getResizeZoom(newResizePoints, originPoint!, handlePoint!, isFromCorner, isAspectRatio);
-        xZoom = resizeZoom.xZoom;
-        yZoom = resizeZoom.yZoom;
+        const tables = activeElements.length > 1 ? activeElements.filter(PlaitDrawElement.isElementByTable) : [];
+        ({ xZoom, yZoom } = tables.length ? constrainTableZoom(tables, resizeZoom, angle, isAspectRatio) : resizeZoom);
         activePoints = resizeOriginPoint!.map((p) => {
             return movePointByZoomAndOriginPoint(p, originPoint!, xZoom, yZoom);
         }) as [Point, Point];

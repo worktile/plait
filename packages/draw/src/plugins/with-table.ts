@@ -6,7 +6,7 @@ import {
     PlaitElement,
     RectangleClient,
     Selection,
-    isLineHitRectangle,
+    rotateAntiPointsByElement,
     toViewBoxPoint,
     toHostPoint,
     getHitElementByPoint,
@@ -21,6 +21,7 @@ import {
     distanceBetweenPointAndPoint,
     HIT_DISTANCE_BUFFER
 } from '@plait/core';
+import { isRectangleHitRotatedElement } from '../utils/hit';
 import { editCell, getHitCell } from '../utils/table';
 import { withTableResize } from './with-table-resize';
 import { isVirtualKey, isDelete, isSpaceHotkey, isResizing } from '@plait/common';
@@ -52,6 +53,7 @@ export const withTable = (board: PlaitBoard) => {
     tableBoard.isHit = (element, point, isStrict?: boolean) => {
         if (PlaitDrawElement.isElementByTable(element)) {
             const client = RectangleClient.getRectangleByPoints(element.points);
+            point = rotateAntiPointsByElement(tableBoard, point, element) || point;
             const nearestPoint = TableEngine.getNearestPoint(client, point);
             const distance = distanceBetweenPointAndPoint(nearestPoint[0], nearestPoint[1], point[0], point[1]);
             return distance <= HIT_DISTANCE_BUFFER || RectangleClient.isPointInRectangle(client, point);
@@ -77,8 +79,7 @@ export const withTable = (board: PlaitBoard) => {
     tableBoard.isRectangleHit = (element: PlaitElement, selection: Selection) => {
         if (PlaitDrawElement.isElementByTable(element)) {
             const rangeRectangle = RectangleClient.getRectangleByPoints([selection.anchor, selection.focus]);
-            const client = RectangleClient.getRectangleByPoints(element.points);
-            return isLineHitRectangle(RectangleClient.getCornerPoints(client), rangeRectangle);
+            return isRectangleHitRotatedElement(board, rangeRectangle, element);
         }
         return isRectangleHit(element, selection);
     };

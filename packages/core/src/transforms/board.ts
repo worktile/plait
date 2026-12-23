@@ -2,15 +2,10 @@ import { MIN_ZOOM } from '../constants/zoom';
 import { ThemeColorMode } from '../interfaces/theme';
 import { PlaitBoard } from '../interfaces/board';
 import { Point } from '../interfaces/point';
-import { getRectangleByElements } from '../utils/element';
+import { RectangleClient } from '../interfaces/rectangle-client';
+import { getBoardRectangle } from '../utils/element';
 import { distanceBetweenPointAndRectangle } from '../utils/math';
-import {
-    clampZoomLevel,
-    clearViewportOrigination,
-    getViewBoxCenterPoint,
-    getViewportOrigination,
-    initializeViewportContainer
-} from '../utils/viewport';
+import { clampZoomLevel, clearViewportOrigination, getViewportOrigination, initializeViewportContainer } from '../utils/viewport';
 import { setViewport } from './viewport';
 import { depthFirstRecursion, getRealScrollBarWidth } from '../utils';
 import { PlaitElement } from '../interfaces/element';
@@ -53,7 +48,7 @@ function fitViewport(board: PlaitBoard) {
     let scrollBarWidth = getRealScrollBarWidth(board);
 
     const boardContainerRect = PlaitBoard.getBoardContainer(board).getBoundingClientRect();
-    const elementHostBox = getRectangleByElements(board, board.children, true);
+    const elementHostBox = getBoardRectangle(board);
     const zoom = board.viewport.zoom;
     const autoFitPadding = 16;
     const viewportWidth = boardContainerRect.width - 2 * autoFitPadding;
@@ -66,7 +61,7 @@ function fitViewport(board: PlaitBoard) {
         newZoom = 1;
     }
 
-    const centerPoint = getViewBoxCenterPoint(board);
+    const centerPoint = RectangleClient.getCenterPoint(elementHostBox);
     const newOrigination = [
         centerPoint[0] - boardContainerRect.width / 2 / newZoom + scrollBarWidth / 2 / zoom,
         centerPoint[1] - boardContainerRect.height / 2 / newZoom + scrollBarWidth / 2 / zoom
@@ -87,7 +82,7 @@ function fitViewportWidth(board: PlaitBoard, options: FitViewportOptions) {
         finalWidth = boardContainerRectangle.width;
     }
 
-    const elementHostBox = getRectangleByElements(board, board.children, true);
+    const elementHostBox = getBoardRectangle(board);
     const contentWidth = finalWidth - 2 * options.autoFitPadding;
     let newZoom = 0;
     if (contentWidth < elementHostBox.width) {

@@ -22,7 +22,7 @@ import {
 import { RoughSVG } from 'roughjs/bin/svg';
 import { Point } from './point';
 import { RectangleClient } from './rectangle-client';
-import { getRectangleByElements } from '../utils/element';
+import { getBoardRectangle } from '../utils/element';
 import { PathRef, PathRefOptions } from './path-ref';
 import { Ancestor, PlaitNode } from './node';
 import { Path } from './path';
@@ -68,6 +68,8 @@ export interface PlaitBoard {
     deleteFragment: (data: PlaitElement[]) => void;
     getDeletedFragment: (data: PlaitElement[]) => PlaitElement[];
     getRelatedFragment: (data: PlaitElement[], originData?: PlaitElement[]) => PlaitElement[];
+    /** Additional elements to translate without extending the selection or clipboard fragment. */
+    getRelatedMovingElements: (elements: PlaitElement[]) => PlaitElement[];
     dblClick: (event: MouseEvent) => void;
     normalizeElement: (context: PlaitPluginElementContext) => void;
     drawElement: (context: PlaitPluginElementContext) => ComponentType<ElementFlavour>;
@@ -179,7 +181,7 @@ export const PlaitBoard = {
         return BOARD_TO_CONTEXT.get(board) as PlaitBoardContext;
     },
     getRectangle(board: PlaitBoard) {
-        return getRectangleByElements(board, board.children, true);
+        return getBoardRectangle(board);
     },
     getViewportContainer(board: PlaitBoard) {
         return BOARD_TO_ELEMENT_HOST.get(board)?.viewportContainer as HTMLElement;

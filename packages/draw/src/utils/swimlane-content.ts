@@ -6,7 +6,8 @@ import {
     Point,
     RectangleClient,
     depthFirstRecursion,
-    getRectangleByElements
+    getRectangleByElements,
+    rotatePoints
 } from '@plait/core';
 import { PlaitDrawElement, PlaitSwimlane, PlaitArrowLine, PlaitVectorLine } from '../interfaces';
 import { getSwimlaneBodies } from './swimlane';
@@ -24,7 +25,8 @@ export function getLineAction(
     line: PlaitArrowLine | PlaitVectorLine,
     groupAction: SwimlaneContentAction | undefined,
     shapeActions: ReadonlyMap<string, SwimlaneContentAction>,
-    getPointAction: (point: Point) => SwimlaneContentAction
+    getPointAction: (point: Point) => SwimlaneContentAction,
+    movingSwimlane = false
 ): SwimlaneContentAction {
     const arrow = PlaitDrawElement.isArrowLine(line) ? line : undefined;
     const sourceId = arrow?.source.boundId;
@@ -35,13 +37,23 @@ export function getLineAction(
         return 'remove';
     }
     if (groupAction) {
-        if (groupAction === 'remove') {
-            return 'remove';
+        if (groupAction !== 'move') {
+            return groupAction;
         }
-        if (groupAction === 'move' && (!sourceId || sourceAction === 'move') && (!targetId || targetAction === 'move')) {
+        // Bound endpoints are resolved from their shapes when drawn. Free ends travel with the group.
+        if (movingSwimlane && (!sourceId || !targetId)) {
             return 'move';
         }
-        return 'keep';
+        return (!sourceId || sourceAction === 'move') && (!targetId || targetAction === 'move') ? 'move' : 'keep';
+    }
+    if (movingSwimlane) {
+        // For ungrouped lines, only the endpoints determine whether manual bends travel with the swimlane.
+        if (!line.points.length) {
+            return 'keep';
+        }
+        const start = sourceId ? sourceAction : getPointAction(line.points[0]);
+        const end = targetId ? targetAction : getPointAction(line.points[line.points.length - 1]);
+        return start === 'move' && end === 'move' ? 'move' : 'keep';
     }
     // 单端移动时由连线组件重算绑定端点，两端同移时才平移手动折点。
     if (sourceId && targetId) {
@@ -84,6 +96,41 @@ export function getSwimlaneContentChanges(board: PlaitBoard, swimlane: PlaitSwim
         return 'keep';
     };
 
+    const { moved, removed, groupById, membersByGroupId } = collectSwimlaneContent(board, getPointAction);
+    const groupUpdates = pruneIncompleteGroups(groupById, membersByGroupId, removed, moved);
+    const removedElements = [...removed];
+    return {
+        moved: [...moved],
+        removed: [...removedElements.filter(PlaitDrawElement.isLine), ...removedElements.filter((item) => !PlaitDrawElement.isLine(item))],
+        groupUpdates
+    };
+}
+
+export function getSwimlaneMovingElements(board: PlaitBoard, elements: PlaitElement[]) {
+    const regions = elements.filter(PlaitDrawElement.isSwimlane).map((swimlane) => ({
+        bounds: getRegionBounds(getSwimlaneBodies(board, swimlane)),
+        center: RectangleClient.getCenterPoint(RectangleClient.getRectangleByPoints(swimlane.points)),
+        angle: swimlane.angle
+    }));
+    if (!regions.length) {
+        return [];
+    }
+
+    const getPointAction = (point: Point): SwimlaneContentAction => {
+        const inside = regions.some(({ bounds, center, angle }) =>
+            isPointInBounds(angle ? rotatePoints(point, center, -angle) : point, bounds)
+        );
+        return inside ? 'move' : 'keep';
+    };
+    const { moved } = collectSwimlaneContent(board, getPointAction, elements);
+    return [...moved].filter((element) => !PlaitGroupElement.isGroup(element));
+}
+
+function collectSwimlaneContent(
+    board: PlaitBoard,
+    getPointAction: (point: Point) => SwimlaneContentAction,
+    movingElements?: PlaitElement[]
+) {
     const groupById = new Map<string, PlaitGroup>();
     const membersByGroupId = new Map<string, PlaitElement[]>();
     const lines: (PlaitArrowLine | PlaitVectorLine)[] = [];
@@ -110,7 +157,7 @@ export function getSwimlaneContentChanges(board: PlaitBoard, swimlane: PlaitSwim
 
     const moved = new Set<PlaitElement>();
     const removed = new Set<PlaitElement>();
-    const shapeActions = new Map<string, SwimlaneContentAction>();
+    const elementActions = new Map<string, SwimlaneContentAction>();
     const lineGroupActions = new Map<string, SwimlaneContentAction>();
     const applyAction = (element: PlaitElement, action: SwimlaneContentAction) => {
         if (action === 'remove') {
@@ -142,7 +189,7 @@ export function getSwimlaneContentChanges(board: PlaitBoard, swimlane: PlaitSwim
                 } else {
                     applyAction(member, action);
                     if (PlaitDrawElement.isShapeElement(member)) {
-                        shapeActions.set(member.id, action);
+                        elementActions.set(member.id, action);
                     }
                 }
             }
@@ -151,23 +198,25 @@ export function getSwimlaneContentChanges(board: PlaitBoard, swimlane: PlaitSwim
             if (rect) {
                 const action = getPointAction(RectangleClient.getCenterPoint(rect));
                 applyAction(element, action);
-                shapeActions.set(element.id, action);
+                elementActions.set(element.id, action);
             }
         }
     }
 
+    // A fully selected group takes precedence over its center, even for bound lines filtered out by isMovable.
+    movingElements?.forEach((element) => elementActions.set(element.id, 'move'));
     for (const line of lines) {
-        const groupAction = line.groupId ? lineGroupActions.get(line.id) ?? 'keep' : undefined;
-        applyAction(line, getLineAction(line, groupAction, shapeActions, getPointAction));
+        const groupAction = line.groupId ? elementActions.get(line.groupId) ?? lineGroupActions.get(line.id) ?? 'keep' : undefined;
+        let getLinePointAction = getPointAction;
+        if (movingElements && !groupAction && line.angle) {
+            // Use the rendered bounds, which can differ from the stored points for curves.
+            const center = RectangleClient.getCenterPoint(board.getRectangle(line)!);
+            getLinePointAction = (point) => getPointAction(rotatePoints(point, center, line.angle));
+        }
+        applyAction(line, getLineAction(line, groupAction, elementActions, getLinePointAction, !!movingElements));
     }
 
-    const groupUpdates = pruneIncompleteGroups(groupById, membersByGroupId, removed, moved);
-    const removedElements = [...removed];
-    return {
-        moved: [...moved],
-        removed: [...removedElements.filter(PlaitDrawElement.isLine), ...removedElements.filter((item) => !PlaitDrawElement.isLine(item))],
-        groupUpdates
-    };
+    return { moved, removed, groupById, membersByGroupId };
 }
 
 function getRegionBounds(bodies: { points: [Point, Point] }[]): HalfOpenBounds | undefined {

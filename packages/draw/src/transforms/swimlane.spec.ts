@@ -1,5 +1,15 @@
 import { withGroup } from '@plait/common';
-import { Point, RectangleClient, TestingBoardFixture, setupTestingBoard, withHistory, deleteFragment } from '@plait/core';
+import {
+    ELEMENT_TO_REF,
+    NODE_TO_G,
+    Point,
+    RectangleClient,
+    TestingBoardFixture,
+    createG,
+    setupTestingBoard,
+    withHistory,
+    deleteFragment
+} from '@plait/core';
 import { withDraw } from '../plugins/with-draw';
 import { ArrowLineMarkerType, ArrowLineShape, BasicShapes, PlaitSwimlane, SwimlaneDrawSymbols } from '../interfaces';
 import { createGeometryElement } from '../utils/geometry';
@@ -21,9 +31,10 @@ describe('swimlane transforms', () => {
     });
 
     const expectCellsInRowMajorOrder = (swimlane: PlaitSwimlane) => {
-        const expectedPositions = swimlane.rows.flatMap((row) =>
-            swimlane.columns.map((column) => ({ rowId: row.id, columnId: column.id }))
-        );
+        const expectedPositions: { rowId: string; columnId: string }[] = [];
+        for (const row of swimlane.rows) {
+            expectedPositions.push(...swimlane.columns.map((column) => ({ rowId: row.id, columnId: column.id })));
+        }
         expect(swimlane.cells.map(({ rowId, columnId }) => ({ rowId, columnId }))).toEqual(expectedPositions);
     };
 
@@ -103,6 +114,24 @@ describe('swimlane transforms', () => {
             expect(result.points).toEqual(sw.points);
         });
     }
+
+    it('keeps a mixed-rotation group in the second lane when removing the first', () => {
+        const sw = createDefaultSwimlane(SwimlaneDrawSymbols.swimlaneHorizontalWithHeader, [
+            [0, 0],
+            [600, 450]
+        ]);
+        const group = { id: 'group', type: 'group' };
+        const members = [
+            { ...shape(200, 100), angle: Math.PI / 4, groupId: group.id },
+            { ...shape(400, 100), angle: (3 * Math.PI) / 4, groupId: group.id },
+            { ...shape(200, 220), angle: Math.PI / 4, groupId: group.id }
+        ];
+        fixture = setupTestingBoard([withDraw], [sw, group, ...members]);
+        const { board } = fixture;
+        removeSwimlaneRow(board, sw, 0);
+        expect(board.children.slice(1).map((element) => element.id)).toEqual([group.id, ...members.map((member) => member.id)]);
+        expect(board.children[4]?.points).toEqual(shape(200, 70).points);
+    });
 
     it('uses the center inside the body and shifts the entire group when inserting a fixed-width column', () => {
         const sw = createDefaultSwimlane(SwimlaneDrawSymbols.swimlaneVerticalWithHeader, [
@@ -289,8 +318,10 @@ describe('swimlane transforms', () => {
         expect(board.children.map((e) => e.id)).toEqual([b.id]);
     });
 
-    it('preserves the swimlane group when deleting one lane with withDraw and withGroup enabled', () => {
+    it('preserves the swimlane group when deleting one lane with withDraw and withGroup enabled', async () => {
         const group = { type: 'group', id: 'outer-group' };
+        NODE_TO_G.set(group, createG());
+        ELEMENT_TO_REF.set(group, { getGenerator: () => ({ processDrawing: () => {} }) });
         const sw = {
             ...createDefaultSwimlane(SwimlaneDrawSymbols.swimlaneHorizontal, [
                 [0, 0],
@@ -299,10 +330,13 @@ describe('swimlane transforms', () => {
             groupId: group.id
         };
         const sibling = { ...shape(700, 100), groupId: group.id };
-        fixture = setupTestingBoard([withDraw, withGroup], [group, sw, sibling], { selectedElements: [sw] });
+        fixture = setupTestingBoard([withDraw, withGroup], [group, sw, sibling], { selectedElements: [sw], withRoughSVG: true });
         const board = fixture.board;
         setSelectedCells(sw, getSwimlaneCells(sw, sw.cells[2]));
         deleteFragment(board);
+        await Promise.resolve();
+        NODE_TO_G.delete(group);
+        ELEMENT_TO_REF.delete(group);
         expect((board.children[1] as PlaitSwimlane).rows.length).toBe(2);
         expect(board.children[0].id).toBe(group.id);
         expect(board.children[1].groupId).toBe(group.id);
@@ -346,6 +380,7 @@ describe('swimlane transforms', () => {
         expect(getLineAction(line([0, 0], [0, 0], 'del', 'mov1'), 'move', shapeActions, getPointAction)).toBe('remove');
         expect(getLineAction(line([0, 0], [0, 0], 'mov1', 'mov2'), 'remove', shapeActions, getPointAction)).toBe('remove');
         expect(getLineAction(line([0, 0], [0, 0], 'mov1', 'keep'), 'move', shapeActions, getPointAction)).toBe('keep');
+        expect(getLineAction(line([0, 450], [0, 100], undefined, 'keep'), 'move', shapeActions, getPointAction)).toBe('keep');
         expect(getLineAction(line([0, 0], [0, 0], 'mov1', 'mov2'), 'move', shapeActions, getPointAction)).toBe('move');
         expect(getLineAction(line([0, 100], [0, 500]), 'move', shapeActions, getPointAction)).toBe('move');
         expect(getLineAction(line([0, 0], [0, 0], 'mov1', 'mov2'), undefined, shapeActions, getPointAction)).toBe('move');
