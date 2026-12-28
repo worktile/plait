@@ -1,8 +1,9 @@
-import { PlaitBoard, drawRoundRectangle, RectangleClient, drawArrow } from '@plait/core';
+import { PlaitBoard, drawRoundRectangle, RectangleClient, drawArrow, Point, createG } from '@plait/core';
 import { getEdgePoints, getEdgeStyle } from '../utils/edge/edge';
 import { FlowEdge } from '../interfaces/edge';
 import { EdgeState } from '../interfaces/edge';
 import { getExtendPoint } from '@plait/common';
+import { DEFAULT_PLACEHOLDER_EDGE_STYLES } from '../constants/edge';
 
 export const drawEdgeRoute = (board: PlaitBoard, edge: FlowEdge, state: EdgeState) => {
     const roughSVG = PlaitBoard.getRoughSVG(board);
@@ -18,6 +19,17 @@ export const drawEdgeLabelShape = (board: PlaitBoard, edge: FlowEdge, textBackgr
     const edgeStyles = getEdgeStyle(edge, state);
     const { x, y, width, height } = textBackgroundRect;
     return drawRoundRectangle(PlaitBoard.getRoughSVG(board), x, y, x + width, y + height, edgeStyles, false, Math.min(width, height) / 2);
+};
+
+export const drawPlaceholderEdgeRoute = (board: PlaitBoard, points: Point[]) => {
+    const roughSVG = PlaitBoard.getRoughSVG(board);
+    const placeholderG = createG();
+    placeholderG.append(roughSVG.linearPath(points, DEFAULT_PLACEHOLDER_EDGE_STYLES));
+    const [start, end] = points.slice(-2);
+    const arrowStart = getExtendPoint(end, start, 20);
+    const { strokeLineDash, ...arrowStyles } = DEFAULT_PLACEHOLDER_EDGE_STYLES;
+    placeholderG.append(...drawArrow(roughSVG, arrowStart, end, arrowStyles));
+    return placeholderG;
 };
 
 export const drawEdgeMarkers = (board: PlaitBoard, edge: FlowEdge, state: EdgeState) => {

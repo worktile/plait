@@ -54,4 +54,32 @@ describe('Angular text editing focus', () => {
             fixture.destroy();
         }
     }));
+
+    it('assigns props that are not declared as Angular inputs', () => {
+        @Component({ template: '{{ label }}' })
+        class PlainPropsComponent {
+            label = '';
+            host = document.createElement('div');
+            nativeElement() {
+                return this.host;
+            }
+        }
+
+        const fixture = TestBed.createComponent(TextHostComponent);
+        fixture.detectChanges();
+        const board = {} as PlaitBoard & PlaitTextBoard;
+        BOARD_TO_COMPONENT.set(board, fixture.componentInstance as unknown as BoardComponentInterface);
+        const container = document.createElement('div');
+        document.body.appendChild(container);
+        const rendered = withAngular(board).renderComponent(PlainPropsComponent, container, { label: 'icon' });
+        try {
+            expect(rendered.componentRef.instance.label).toBe('icon');
+            rendered.ref.update({ label: 'updated' } as never);
+            expect(rendered.componentRef.instance.label).toBe('updated');
+        } finally {
+            rendered.ref.destroy();
+            container.remove();
+            fixture.destroy();
+        }
+    });
 });
