@@ -1,5 +1,11 @@
 # @plait/flow
 
+## 0.94.4
+
+### Patch Changes
+
+-   [#1184](https://github.com/worktile/plait/pull/1184) [`72b9b1b7ac4df3602e241e23407b531a0c819df8`](https://github.com/worktile/plait/commit/72b9b1b7ac4df3602e241e23407b531a0c819df8) Thanks [@xinglu01](https://github.com/xinglu01)! - Preview a new edge with its final route once the pointer snaps to a target handle, keep the handle ids chosen on create, and keep labels centered on routes that no longer overlap, including legacy edges without handle ids.
+
 ## 0.94.3
 
 ## 0.94.2

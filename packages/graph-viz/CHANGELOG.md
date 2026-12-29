@@ -1,5 +1,7 @@
 # @plait/graph-viz
 
+## 0.94.4
+
 ## 0.94.3
 
 ### Patch Changes
