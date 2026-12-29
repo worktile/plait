@@ -1,7 +1,26 @@
 import { Direction } from '@plait/core';
 import { FlowEdge } from '../../interfaces/edge';
 import { FlowElementType } from '../../interfaces/element';
+import { FlowNode } from '../../interfaces/node';
 import { getOverlapEdges } from './get-overlap-edges';
+
+const handles: FlowNode['handles'] = [
+    { handleId: 'topLeft', position: Direction.top, offsetX: -30 },
+    { handleId: 'topCenter', position: Direction.top, offsetX: 0 },
+    { handleId: 'bottomLeft', position: Direction.bottom, offsetX: -30 },
+    { handleId: 'bottomCenter', position: Direction.bottom, offsetX: 0 },
+    { handleId: 'left', position: Direction.left },
+    { handleId: 'right', position: Direction.right }
+];
+
+const createNode = (id: string, nodeHandles?: FlowNode['handles']): FlowNode => ({
+    id,
+    type: FlowElementType.node,
+    points: [[0, 0]],
+    width: 120,
+    height: 36,
+    handles: nodeHandles
+});
 
 const createEdge = (id: string, source: FlowEdge['source'], target: FlowEdge['target']): FlowEdge => ({
     id,
@@ -10,7 +29,8 @@ const createEdge = (id: string, source: FlowEdge['source'], target: FlowEdge['ta
     target
 });
 
-const createBoard = (edges: FlowEdge[]) => ({ children: edges }) as any;
+const createBoard = (edges: FlowEdge[], nodes: FlowNode[] = [createNode('A', handles), createNode('B', handles)]) =>
+    ({ children: [...nodes, ...edges] }) as any;
 
 describe('getOverlapEdges', () => {
     it('should not group same-direction edges that use different handles', () => {
@@ -75,8 +95,42 @@ describe('getOverlapEdges', () => {
             { nodeId: 'B', position: Direction.left },
             { nodeId: 'A', position: Direction.right, marker: 'arrow' }
         );
-        const board = createBoard([edge, reverseEdge]);
+        const board = createBoard([edge, reverseEdge], [createNode('A'), createNode('B')]);
 
         expect(getOverlapEdges(board, edge).map((item) => item.id)).toEqual(['e-default', 'e-default-reverse']);
+    });
+
+    it('should group legacy edges without handle ids with center handles on the same side', () => {
+        const legacyEdge = createEdge(
+            'e-legacy',
+            { nodeId: 'A', position: Direction.top },
+            { nodeId: 'B', position: Direction.top, marker: 'arrow' }
+        );
+        const centerEdge = createEdge(
+            'e-center',
+            { nodeId: 'A', position: Direction.top, handleId: 'topCenter' },
+            { nodeId: 'B', position: Direction.top, handleId: 'topCenter', marker: 'arrow' }
+        );
+        const board = createBoard([legacyEdge, centerEdge]);
+
+        expect(getOverlapEdges(board, legacyEdge).map((edge) => edge.id)).toEqual(['e-legacy', 'e-center']);
+        expect(getOverlapEdges(board, centerEdge).map((edge) => edge.id)).toEqual(['e-legacy', 'e-center']);
+    });
+
+    it('should not group legacy edges without handle ids with offset handles on the same side', () => {
+        const legacyEdge = createEdge(
+            'e-legacy',
+            { nodeId: 'A', position: Direction.top },
+            { nodeId: 'B', position: Direction.top, marker: 'arrow' }
+        );
+        const leftEdge = createEdge(
+            'e-left',
+            { nodeId: 'A', position: Direction.top, handleId: 'topLeft' },
+            { nodeId: 'B', position: Direction.top, handleId: 'topLeft', marker: 'arrow' }
+        );
+        const board = createBoard([legacyEdge, leftEdge]);
+
+        expect(getOverlapEdges(board, legacyEdge).map((edge) => edge.id)).toEqual(['e-legacy']);
+        expect(getOverlapEdges(board, leftEdge).map((edge) => edge.id)).toEqual(['e-left']);
     });
 });
