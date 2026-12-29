@@ -1,6 +1,7 @@
-import { Path, PlaitBoard, Transforms } from '@plait/core';
-import { FlowEdge } from '../../interfaces/edge';
-import { FlowBaseData } from '../../interfaces/element';
+import { Path, PlaitBoard, Transforms, idCreator } from '@plait/core';
+import { FlowEdge, FlowEdgeHandle } from '../../interfaces/edge';
+import { FlowBaseData, FlowElementType } from '../../interfaces/element';
+import { HitNodeHandle } from '../handle/node';
 
 export function createFlowEdge<T extends FlowBaseData = FlowBaseData>(board: PlaitBoard, data: T, edge: FlowEdge, path?: Path) {
     Transforms.insertNode(
@@ -13,6 +14,19 @@ export function createFlowEdge<T extends FlowBaseData = FlowBaseData>(board: Pla
         path || [0]
     );
 }
+
+const toEdgeHandle = ({ node, position, handleId }: HitNodeHandle): FlowEdgeHandle => ({
+    nodeId: node.id,
+    position,
+    ...(handleId ? { handleId } : {})
+});
+
+export const createEdgeByHandles = (source: HitNodeHandle, target: HitNodeHandle): FlowEdge => ({
+    id: idCreator(),
+    type: FlowElementType.edge,
+    source: toEdgeHandle(source),
+    target: { ...toEdgeHandle(target), marker: 'arrow' }
+});
 
 export const addCreateEdgeInfo = (board: PlaitBoard, edge: FlowEdge) => {
     FLOW_CREATE_EDGE_INFO.set(board, edge);

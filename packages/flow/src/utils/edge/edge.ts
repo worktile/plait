@@ -1,8 +1,8 @@
-import { FlowElementStyles } from '../../interfaces/element';
+import { FlowElementStyles, FlowHandle } from '../../interfaces/element';
 import { Direction, PlaitBoard, PlaitElement, Point, RectangleClient, normalizePoint } from '@plait/core';
 import { getElbowPoints } from './get-elbow-points';
 import { getFakeFlowNodeById, getFlowNodeById } from '../node/get-node';
-import { EdgeStableState, FlowEdge, FlowEdgeShape } from '../../interfaces/edge';
+import { EdgeStableState, FlowEdge, FlowEdgeHandle, FlowEdgeShape } from '../../interfaces/edge';
 import { DEFAULT_EDGE_ACTIVE_STYLES, DEFAULT_EDGE_HOVER_STYLES, DEFAULT_EDGE_STYLES } from '../../constants/edge';
 import { FlowNode } from '../../interfaces/node';
 import { getEdgeDraggingInfo } from './dragging-edge';
@@ -84,53 +84,40 @@ export const buildEdgePathPoints = (board: PlaitBoard, edge: FlowEdge) => {
         throw new Error(`unable to find sourceNode or targetNode by edge with id ${edge.nodeId}`);
     }
 
-    let { x: sourceNodeX, y: sourceNodeY } = normalizePoint(sourceNode.points![0]);
-    let { x: targetNodeX, y: targetNodeY } = normalizePoint(targetNode.points![0]);
-    const { width: sourceNodeWidth, height: sourceNodeHeight } = sourceNode;
-    const { width: targetNodeWidth, height: targetNodeHeight } = targetNode;
+    const points = getEdgeRoutePoints(getEdgeEndpoint(sourceNode, edge.source!), getEdgeEndpoint(targetNode, edge.target), edge.shape);
+    return points.map(([x, y]) => ({ x, y }));
+};
 
-    const { position: sourceDirection } = edge.source!;
-    const { position: targetDirection } = edge.target;
+export interface FlowEdgeEndpoint {
+    node: FlowNode;
+    position: Direction;
+    handle?: FlowHandle;
+}
 
-    const sourceRectangle = {
-        x: sourceNodeX,
-        y: sourceNodeY,
-        width: sourceNodeWidth,
-        height: sourceNodeHeight
-    };
-    const targetRectangle = {
-        x: targetNodeX,
-        y: targetNodeY,
-        width: targetNodeWidth,
-        height: targetNodeHeight
-    };
-    let sourceHandle, targetHandle;
-    if (edge.source?.handleId) {
-        sourceHandle = sourceNode.handles?.find((item) => item.handleId === edge.source?.handleId);
-    }
-    if (edge.target?.handleId) {
-        targetHandle = targetNode.handles?.find((item) => item.handleId === edge.target?.handleId);
-    }
-    const sourcePosition = getHandleXYPosition(sourceDirection, sourceRectangle, sourceHandle);
-    const targetPosition = getHandleXYPosition(targetDirection, targetRectangle, targetHandle);
-    const sourcePoint: Point = [sourcePosition.x, sourcePosition.y];
-    const targetPoint: Point = [targetPosition.x, targetPosition.y];
+export const getEdgeEndpoint = (node: FlowNode, edgeHandle: FlowEdgeHandle): FlowEdgeEndpoint => ({
+    node,
+    position: edgeHandle.position,
+    handle: edgeHandle.handleId ? node.handles?.find((item) => item.handleId === edgeHandle.handleId) : undefined
+});
 
-    const params: GetPointsParams = {
+export const getEdgeRoutePoints = (source: FlowEdgeEndpoint, target: FlowEdgeEndpoint, shape?: FlowEdgeShape): Point[] => {
+    const sourceRectangle = getNodeRectangle(source.node);
+    const targetRectangle = getNodeRectangle(target.node);
+    const sourcePosition = getHandleXYPosition(source.position, sourceRectangle, source.handle);
+    const targetPosition = getHandleXYPosition(target.position, targetRectangle, target.handle);
+    return getShapePoints(shape, {
         sourceRectangle,
-        sourceDirection,
-        sourcePoint,
+        sourceDirection: source.position,
+        sourcePoint: [sourcePosition.x, sourcePosition.y],
         targetRectangle,
-        targetDirection,
-        targetPoint
-    };
-    const points = getShapePoints(edge.shape, params);
-    return points.map((item) => {
-        return {
-            x: item[0],
-            y: item[1]
-        };
+        targetDirection: target.position,
+        targetPoint: [targetPosition.x, targetPosition.y]
     });
+};
+
+const getNodeRectangle = (node: FlowNode): RectangleClient => {
+    const { x, y } = normalizePoint(node.points![0]);
+    return { x, y, width: node.width, height: node.height };
 };
 
 export const getEdgePoints = (board: PlaitBoard, edge: FlowEdge) => {

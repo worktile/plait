@@ -1,3 +1,4 @@
+import { ComponentRef, reflectComponentType } from '@angular/core';
 import { ComponentType, PlaitBoard } from '@plait/core';
 import { AngularBoard } from './angular-board';
 import { PlaitTextBoard, TextComponentRef, TextProps } from '@plait/common';
@@ -5,6 +6,19 @@ import { PlaitTextComponent } from '@plait/angular-text';
 import { AngularEditor } from 'slate-angular';
 import { BOARD_TO_COMPONENT } from '../utils/weak-maps';
 import { BoardComponentInterface } from '../board/board.component.interface';
+
+const applyComponentProps = <K, T extends object>(componentRef: ComponentRef<K>, type: ComponentType<K>, props: T) => {
+    const inputNames = new Set((reflectComponentType(type)?.inputs ?? []).flatMap((input) => [input.propName, input.templateName]));
+    for (const key in props) {
+        const value = props[key as keyof T];
+        if (inputNames.has(key)) {
+            // Mark the component view (not just its host view) so inputs like readonly reach the editor before focus.
+            componentRef.setInput(key, value);
+        } else {
+            (componentRef.instance as Record<string, unknown>)[key] = value;
+        }
+    }
+};
 
 export const withAngular = (board: PlaitBoard & PlaitTextBoard) => {
     const newBoard = board as PlaitBoard & PlaitTextBoard & AngularBoard;
@@ -16,10 +30,7 @@ export const withAngular = (board: PlaitBoard & PlaitTextBoard) => {
     ) => {
         const boardComponent = BOARD_TO_COMPONENT.get(board) as BoardComponentInterface;
         const componentRef = boardComponent.viewContainerRef.createComponent<K>(type);
-        for (const key in props) {
-            const value = props[key as keyof T];
-            componentRef.setInput(key, value);
-        }
+        applyComponentProps(componentRef, type, props as object);
         container.appendChild(componentRef.instance.nativeElement());
         componentRef.changeDetectorRef.detectChanges();
         const ref: TextComponentRef = {
@@ -27,11 +38,7 @@ export const withAngular = (board: PlaitBoard & PlaitTextBoard) => {
                 componentRef.destroy();
             },
             update: (props: Partial<TextProps>) => {
-                // Mark the component view (not just its host view) so readonly reaches the editor before focus.
-                for (const key in props) {
-                    const value = props[key as keyof TextProps];
-                    componentRef.setInput(key, value);
-                }
+                applyComponentProps(componentRef, type, props);
                 // solve image lose on move node
                 if (container.children.length === 0) {
                     container.append(componentRef.instance.nativeElement());
