@@ -16,7 +16,7 @@ packages=(
   "angular-board"
 )
 
-npm run build
+pnpm run build
 
 for package in "${packages[@]}"
 do

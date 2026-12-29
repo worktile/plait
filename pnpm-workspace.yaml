@@ -1,0 +1,21 @@
+packages:
+  - 'packages/*'
+
+allowBuilds:
+  '@parcel/watcher': false
+  core-js: false
+  esbuild: true
+  fsevents: false
+  lmdb: false
+  msgpackr-extract: false
+
+# 与迁移前 CI 的 `npm install --force` 语义对齐：本仓库存在既有的 @angular-eslint 21 / @angular 22 等 peer 版本不匹配
+strictPeerDependencies: false
+
+minimumReleaseAgeExclude:
+  - '@atinc/*'
+  - '@worktile/*'
+  - '@ai-table/*'
+  - '@plait/*'
+  - '@tethys/*'
+  - '@docgeni/*'
