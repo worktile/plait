@@ -72,17 +72,16 @@ export const getArrowLineHandleRefPair = (board: PlaitBoard, element: PlaitArrow
             ? 0
             : strokeWidth;
         const sourceVector = getVectorByConnection(sourceBoundElement, element.source.connection!);
-        sourceHandleRef.vector = sourceVector;
+        const rotatedSourceVector = hasValidAngle(sourceBoundElement)
+            ? rotateVector(sourceVector, sourceBoundElement.angle!)
+            : sourceVector;
+        sourceHandleRef.vector = rotatedSourceVector;
         sourceHandleRef.boundElement = sourceBoundElement;
-        if (hasValidAngle(sourceBoundElement)) {
-            const direction = getDirectionByVector(rotateVector(sourceVector, sourceBoundElement.angle!));
-            sourceDirection = direction ? direction : sourceDirection;
-        } else {
-            const direction = getDirectionByVector(sourceVector);
-            sourceDirection = direction ? direction : sourceDirection;
-        }
+        const localSourceDirection = getDirectionByVector(sourceVector) || sourceDirection;
+        const direction = getDirectionByVector(rotatedSourceVector);
+        sourceDirection = direction ? direction : sourceDirection;
         sourceHandleRef.direction = sourceDirection;
-        sourcePoint = getConnectionPoint(sourceBoundElement, element.source.connection!, sourceDirection, connectionOffset);
+        sourcePoint = getConnectionPoint(sourceBoundElement, element.source.connection!, localSourceDirection, connectionOffset);
         sourceHandleRef.point = rotatePointsByElement(sourcePoint, sourceBoundElement) || sourcePoint;
     }
     if (targetBoundElement) {
@@ -94,17 +93,16 @@ export const getArrowLineHandleRefPair = (board: PlaitBoard, element: PlaitArrow
             ? 0
             : strokeWidth;
         const targetVector = getVectorByConnection(targetBoundElement, element.target.connection!);
-        targetHandleRef.vector = targetVector;
+        const rotatedTargetVector = hasValidAngle(targetBoundElement)
+            ? rotateVector(targetVector, targetBoundElement.angle!)
+            : targetVector;
+        targetHandleRef.vector = rotatedTargetVector;
         targetHandleRef.boundElement = targetBoundElement;
-        if (hasValidAngle(targetBoundElement)) {
-            const direction = getDirectionByVector(rotateVector(targetVector, targetBoundElement.angle!));
-            targetDirection = direction ? direction : targetDirection;
-        } else {
-            const direction = getDirectionByVector(targetVector);
-            targetDirection = direction ? direction : targetDirection;
-        }
+        const localTargetDirection = getDirectionByVector(targetVector) || targetDirection;
+        const direction = getDirectionByVector(rotatedTargetVector);
+        targetDirection = direction ? direction : targetDirection;
         targetHandleRef.direction = targetDirection;
-        targetPoint = getConnectionPoint(targetBoundElement, element.target.connection!, targetDirection, connectionOffset);
+        targetPoint = getConnectionPoint(targetBoundElement, element.target.connection!, localTargetDirection, connectionOffset);
         targetHandleRef.point = rotatePointsByElement(targetPoint, targetBoundElement) || targetPoint;
     }
     return { source: sourceHandleRef, target: targetHandleRef };

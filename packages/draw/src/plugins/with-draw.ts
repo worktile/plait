@@ -1,4 +1,14 @@
-import { PlaitBoard, PlaitElement, PlaitPluginElementContext, Point, RectangleClient, Selection, getSelectedElements } from '@plait/core';
+import {
+    PlaitBoard,
+    PlaitElement,
+    PlaitPluginElementContext,
+    Point,
+    RectangleClient,
+    Selection,
+    getSelectedElements,
+    normalizeAngle,
+    rotatePoints
+} from '@plait/core';
 import { GeometryComponent } from '../geometry.component';
 import { ArrowLineComponent } from '../arrow-line.component';
 import { VectorLineComponent } from '../vector-line.component';
@@ -25,8 +35,18 @@ import { getVectorLinePoints } from '../utils/vector-line';
 import { withVectorLineResize } from './with-vector-line-resize';
 
 export const withDraw = (board: PlaitBoard) => {
-    const { drawElement, getRectangle, isRectangleHit, isHit, isInsidePoint, isMovable, isAlign, getRelatedFragment, getOneHitElement } =
-        board;
+    const {
+        drawElement,
+        getRectangle,
+        isRectangleHit,
+        isHit,
+        isInsidePoint,
+        isMovable,
+        isAlign,
+        getRelatedFragment,
+        getRotatedElementProperties,
+        getOneHitElement
+    } = board;
 
     board.drawElement = (context: PlaitPluginElementContext) => {
         if (PlaitDrawElement.isGeometry(context.element)) {
@@ -146,6 +166,14 @@ export const withDraw = (board: PlaitBoard) => {
             return source && target && !isSelected;
         });
         return getRelatedFragment([...elements, ...activeLines], originData);
+    };
+
+    board.getRotatedElementProperties = (element: PlaitElement, centerPoint: Point, angle: number) => {
+        if (PlaitDrawElement.isArrowLine(element) && (element.source.boundId || element.target.boundId)) {
+            const points = rotatePoints(element.points, centerPoint, normalizeAngle(angle));
+            return element.angle ? { points, angle: 0 } : { points };
+        }
+        return getRotatedElementProperties?.(element, centerPoint, angle) ?? null;
     };
 
     return withSwimlane(

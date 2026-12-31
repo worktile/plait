@@ -70,6 +70,8 @@ export interface PlaitBoard {
     getRelatedFragment: (data: PlaitElement[], originData?: PlaitElement[]) => PlaitElement[];
     /** Additional elements to translate without extending the selection or clipboard fragment. */
     getRelatedMovingElements: (elements: PlaitElement[]) => PlaitElement[];
+    /** Custom properties applied to an element when rotating a selection around a shared center. */
+    getRotatedElementProperties?: (element: PlaitElement, centerPoint: Point, angle: number) => Partial<PlaitElement> | null;
     dblClick: (event: MouseEvent) => void;
     normalizeElement: (context: PlaitPluginElementContext) => void;
     drawElement: (context: PlaitPluginElementContext) => ComponentType<ElementFlavour>;

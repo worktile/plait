@@ -135,14 +135,17 @@ export function radiansToDegrees(r: number): number {
     return (r / Math.PI) * 180;
 }
 
-export function rotateElements(board: PlaitBoard, elements: PlaitElement[], angle: number) {
-    const selectionRectangle = getSelectionRectangle(board, elements);
-    const selectionCenterPoint = RectangleClient.getCenterPoint(selectionRectangle);
+export function rotateElements(board: PlaitBoard, elements: PlaitElement[], angle: number, centerPoint?: Point) {
+    const selectionCenterPoint = centerPoint ?? RectangleClient.getCenterPoint(getSelectionRectangle(board, elements));
+    const normalizedAngle = normalizeAngle(angle);
     elements.forEach((item) => {
         const originAngle = item.angle;
-        const points = rotatedDataPoints(item.points!, selectionCenterPoint, normalizeAngle(angle));
         const path = PlaitBoard.findPath(board, item);
-        Transforms.setNode(board, { points, angle: normalizeAngle((originAngle || 0) + angle) }, path);
+        const properties = board.getRotatedElementProperties?.(item, selectionCenterPoint, normalizedAngle) ?? {
+            points: rotatedDataPoints(item.points!, selectionCenterPoint, normalizedAngle),
+            angle: normalizeAngle((originAngle || 0) + angle)
+        };
+        Transforms.setNode(board, properties, path);
     });
 }
 
