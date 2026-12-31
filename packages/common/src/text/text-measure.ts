@@ -82,8 +82,6 @@ export function measureElement(
         let lineWidth = 0;
         let lineHeight = 0;
         let maxLineHeight = getLineHeightByFontSize(options.fontSize);
-        let hasBreakLine = false;
-        const lineText: string[][] = [[]];
         lineTexts.forEach((text: CustomText, index: number) => {
             const isLast = index === lineTexts.length - 1;
             if (text['font-size'] && (isLast || text.text !== '')) {
@@ -95,27 +93,28 @@ export function measureElement(
             const font = getFont(text, { fontFamily: options.fontFamily, fontSize: options.fontSize });
             ctx.font = font;
             const textString = text.text;
-            for (let i = 0; i < textString.length; i++) {
-                const char = textString[i];
-                const width = ctx.measureText(char).width;
-                if (lineWidth + width > containerMaxWidth) {
-                    finalWidth = Math.max(finalWidth, lineWidth);
-                    lineWidth = width;
-                    lineHeight += maxLineHeight;
-                    hasBreakLine = true;
-                    lineText.push([]);
-                    lineText[lineText.length - 1].push(char);
-                } else {
-                    lineText[lineText.length - 1].push(char);
-                    lineWidth += width;
+            const textWidth = ctx.measureText(textString).width;
+            if (lineWidth + textWidth <= containerMaxWidth) {
+                lineWidth += textWidth;
+            } else {
+                // Only measure char by char when the segment has to wrap, so widths of normal text
+                // keep kerning/shaping from measuring the whole string.
+                for (let i = 0; i < textString.length; i++) {
+                    const char = textString[i];
+                    const width = ctx.measureText(char).width;
+                    if (lineWidth + width > containerMaxWidth) {
+                        finalWidth = Math.max(finalWidth, lineWidth);
+                        lineWidth = width;
+                        lineHeight += maxLineHeight;
+                    } else {
+                        lineWidth += width;
+                    }
                 }
             }
         });
         lineHeight += maxLineHeight;
         finalHeight += lineHeight;
-        if (!hasBreakLine) {
-            finalWidth = Math.max(finalWidth, lineWidth);
-        }
+        finalWidth = Math.max(finalWidth, lineWidth);
     });
     return { width: finalWidth, height: finalHeight };
 }
