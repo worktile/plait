@@ -21,11 +21,15 @@ jobs:
 
     steps:
     - uses: actions/checkout@v3
+    - name: Setup pnpm
+      uses: pnpm/action-setup@v4
+      with:
+        version: 11.29.1
     - name: Use Node.js ${{ matrix.node-version }}
       uses: actions/setup-node@v3
       with:
         node-version: ${{ matrix.node-version }}
-        cache: 'npm'
-    - run: npm install --force
+        cache: pnpm
+    - run: pnpm install --frozen-lockfile
     - run: npm run build
     - run: npm run ci:test

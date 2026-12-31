@@ -1,5 +1,6 @@
 {
     "name": "plait",
+    "packageManager": "pnpm@11.29.1",
     "workspaces": [
         "packages/*"
     ],
@@ -59,6 +60,7 @@
         "graphology-layout": "^0.6.1",
         "graphology-layout-forceatlas2": "^0.10.1",
         "graphology-types": "^0.24.7",
+        "immer": "^10.0.3",
         "is-hotkey": "^0.2.0",
         "points-on-curve": "^1.0.0",
         "roughjs": "^4.5.2",
@@ -103,6 +105,9 @@
         "typescript": "~6.0.3"
     },
     "engines": {
-        "node": "^22.22.3 || ^24.15.0 || >=26.0.0"
+        "node": "^22.22.3 || ^24.15.0 || >=26.0.0",
+        "pnpm": ">=11.0.0",
+        "npm": "Please use pnpm instead of npm to install dependencies",
+        "yarn": "Please use pnpm instead of yarn to install dependencies"
     }
 }
