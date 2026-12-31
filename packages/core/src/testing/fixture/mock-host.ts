@@ -1,4 +1,4 @@
-import rough from 'roughjs';
+import rough from 'roughjs/bin/rough';
 import { PlaitBoard } from '../../interfaces/board';
 import { createG, createSVG } from '../../utils/dom/common';
 import { BOARD_TO_ELEMENT_HOST, BOARD_TO_HOST, BOARD_TO_ROUGH_SVG } from '../../utils/weak-maps';
